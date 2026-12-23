@@ -1,0 +1,9 @@
+{
+  "enforce": false,
+  "allowed_cidrs": [
+    "203.154.0.0/16"
+  ],
+  "blocked_cidrs": [
+    "169.254.0.0/16"
+  ]
+}

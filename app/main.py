@@ -12,12 +12,18 @@ import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 
+from .alerter import (
+    build_alert_payload,
+    filter_alertable_findings,
+    send_webhook_sync,
+    validate_webhook_url,
+)
 from .auth import (
     build_otpauth_uri,
     generate_session_token,
@@ -29,6 +35,7 @@ from .auth import (
 )
 from .collectors.demo_seed import get_demo_cloud_inventory
 from .models import (
+    AlertConfig,
     AllowlistEntry,
     BulkTargetsRequest,
     ChangePasswordRequest,
@@ -46,6 +53,8 @@ from .models import (
     ScanRequest,
     ScanSummary,
     SchedulerConfig,
+    ScopePolicy,
+    SecurityPolicy,
     Severity,
     UpdateUserRequest,
     UserPublic,
@@ -62,11 +71,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_DIR = BASE_DIR / "config"
 DATA_DIR = BASE_DIR / "data"
 STATIC_DIR = BASE_DIR / "static"
+ALLOWED_CIDRS_FILE = CONFIG_DIR / "allowed_cidrs.json"
 
 SESSION_COOKIE_NAME = "cp_session"
 SESSION_TTL_HOURS = 12
 MFA_PENDING_TTL_MINUTES = 5
-MAX_CIDR_EXPAND = 65536  # Up to /16 per entry
+MAX_CIDR_EXPAND = 65536
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,40}$")
 
 risk_engine = RiskEngine(
@@ -77,6 +87,7 @@ storage = Storage(db_path=DATA_DIR / "sentinel.db")
 _scheduler_task: Optional[asyncio.Task] = None
 _active_job_tasks: Dict[str, asyncio.Task] = {}
 _active_job_cancel_events: Dict[str, asyncio.Event] = {}
+_last_cleanup_ts: float = 0.0
 
 _failed_attempts: Dict[str, List[float]] = defaultdict(list)
 MAX_AUTH_FAILURES = 8
@@ -85,6 +96,38 @@ LOCKOUT_WINDOW_SEC = 300
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _client_ip(request: Optional[Request]) -> str:
+    if not request:
+        return "system"
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _audit(
+    actor_username: str,
+    actor_role: str,
+    action: str,
+    target: str = "",
+    request: Optional[Request] = None,
+    outcome: str = "SUCCESS",
+    details: str = "",
+) -> None:
+    try:
+        storage.append_audit_log(
+            actor_username=actor_username,
+            actor_role=actor_role,
+            action=action,
+            target=target,
+            ip_address=_client_ip(request),
+            outcome=outcome,
+            details=details,
+        )
+    except Exception:
+        pass
 
 
 def _record_to_public(rec: dict) -> UserPublic:
@@ -252,6 +295,34 @@ def _expand_ip_or_cidr(raw_value: str) -> List[str]:
     return [str(ip_obj)]
 
 
+def _enforce_scope_policy(
+    ips: Sequence[str],
+    actor_username: str = "system",
+    actor_role: str = "SYSTEM",
+    request: Optional[Request] = None,
+) -> None:
+    """Enforce Hard Scope Allowlist and Blocked CIDRs before adding or scanning targets."""
+    policy = storage.get_scope_policy(ALLOWED_CIDRS_FILE)
+    blocked_nets = [ipaddress.ip_network(c, strict=False) for c in policy.blocked_cidrs if c.strip()]
+    allowed_nets = [ipaddress.ip_network(c, strict=False) for c in policy.allowed_cidrs if c.strip()]
+
+    for raw in ips:
+        ip_obj = ipaddress.ip_address(raw)
+        if any(ip_obj in net for net in blocked_nets):
+            _audit(actor_username, actor_role, "SCOPE_BLOCKED", target=raw, request=request, outcome="BLOCKED", details="Matched blocked_cidrs")
+            raise HTTPException(status_code=400, detail=f"Scope Guard บล็อก IP {raw} (อยู่ใน Blocked CIDRs)")
+        if policy.enforce:
+            if not allowed_nets:
+                _audit(actor_username, actor_role, "SCOPE_BLOCKED", target=raw, request=request, outcome="BLOCKED", details="Hard scope enforced with empty allowed_cidrs")
+                raise HTTPException(status_code=400, detail="เปิด Hard Scope Allowlist อยู่แต่ยังไม่ได้กำหนด Allowed CIDRs")
+            if not any(ip_obj in net for net in allowed_nets):
+                _audit(actor_username, actor_role, "SCOPE_BLOCKED", target=raw, request=request, outcome="BLOCKED", details="Outside allowed_cidrs")
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Scope Guard บล็อก IP {raw}: อยู่นอกช่วง Allowed CIDRs ที่องค์กรอนุญาต",
+                )
+
+
 def _issue_session_cookie(request: Request, response: Response, user_id: str) -> str:
     raw_token = generate_session_token()
     now = datetime.now(timezone.utc)
@@ -287,6 +358,7 @@ def _extract_session_token(request: Request) -> Optional[str]:
 
 
 def get_current_user(request: Request) -> UserPublic:
+    """Authenticate session only (allows self-service password change & 2FA setup during onboarding gates)."""
     _seed_default_admin_if_empty()
     raw_token = _extract_session_token(request)
     if not raw_token:
@@ -308,21 +380,69 @@ def get_current_user(request: Request) -> UserPublic:
     return _record_to_public(rec)
 
 
-def require_admin(user: UserPublic = Depends(get_current_user)) -> UserPublic:
+def get_verified_user(user: UserPublic = Depends(get_current_user)) -> UserPublic:
+    """Enforce Enterprise SecurityPolicy Hard Gates (mandatory default password change & 2FA enforcement)."""
+    sec = storage.get_security_policy()
+    if sec.enforce_password_change and user.must_change_password:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "PASSWORD_CHANGE_REQUIRED",
+                "message": "กรุณาเปลี่ยนรหัสผ่านเริ่มต้นก่อนเข้าใช้งานระบบ",
+            },
+        )
+    if sec.enforce_2fa_all and not user.totp_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "2FA_REQUIRED",
+                "message": "นโยบายความปลอดภัยบังคับให้ทุกบัญชีเปิดใช้งาน 2FA ก่อนเข้าใช้งานระบบ",
+            },
+        )
+    return user
+
+
+def require_admin(user: UserPublic = Depends(get_verified_user)) -> UserPublic:
     if user.role != UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="ต้องใช้สิทธิ์ Admin สำหรับดำเนินการนี้")
     return user
 
 
+async def _dispatch_alerts_if_needed(scan_id: str, findings: List[PortFinding]) -> None:
+    cfg = storage.get_alert_config()
+    if not cfg.enabled or not cfg.webhook_url.strip():
+        return
+    recent_keys = storage.get_recent_alert_keys()
+    alertable = filter_alertable_findings(cfg, findings, recent_keys)
+    if not alertable:
+        return
+    title = f"CloudPort Sentinel: พบพอร์ตเสี่ยงใหม่ {len(alertable)} รายการ"
+    payload = build_alert_payload(cfg.channel_type, title, alertable, scan_id)
+    ok, msg = await asyncio.to_thread(send_webhook_sync, cfg.webhook_url, payload)
+    if ok:
+        storage.mark_alerts_sent([f"{f.public_ip}:{f.port}" for f in alertable])
+        _audit("system", "SYSTEM", "ALERT_DISPATCHED", target=cfg.channel_type, outcome="SUCCESS", details=f"Sent {len(alertable)} alerts ({msg})")
+    else:
+        _audit("system", "SYSTEM", "ALERT_FAILED", target=cfg.channel_type, outcome="FAILED", details=msg)
+
+
 async def _scheduler_loop() -> None:
-    """Background polling loop running scheduled high-scale scans according to SchedulerConfig."""
+    """Background polling loop for scheduled scans + daily DB auto-retention cleanup."""
+    global _last_cleanup_ts
     while True:
         try:
             await asyncio.sleep(30)
+            now_ts = time.time()
+            # Daily DB retention cleanup (24h interval)
+            if now_ts - _last_cleanup_ts >= 86400:
+                sec = storage.get_security_policy()
+                stats = storage.cleanup_old_data(sec.retention_days)
+                _last_cleanup_ts = now_ts
+                _audit("system", "SYSTEM", "DB_AUTO_CLEANUP", target="sentinel.db", details=f"db={stats['db_size_kb']}KB, scans_removed={stats['old_scans_removed']}")
+
             cfg = storage.get_scheduler_config()
             if not cfg.enabled:
                 continue
-            # Avoid overlapping with an already running scan job
             latest_job = storage.get_latest_scan_job()
             if latest_job and latest_job.status in ("QUEUED", "RUNNING") and latest_job.job_id in _active_job_tasks:
                 continue
@@ -358,8 +478,11 @@ async def _scheduler_loop() -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global _scheduler_task
+    global _scheduler_task, _last_cleanup_ts
     _run_demo_seed_if_empty()
+    sec = storage.get_security_policy()
+    storage.cleanup_old_data(sec.retention_days)
+    _last_cleanup_ts = time.time()
     _scheduler_task = asyncio.create_task(_scheduler_loop())
     try:
         yield
@@ -376,8 +499,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="CloudPort Sentinel API",
-    description="High-Scale Public Cloud Port & Exposure Risk Scanner (10,000+ IPs) with 2FA & RBAC",
-    version="3.0.0",
+    description="Enterprise High-Scale Public Cloud Port & Exposure Risk Scanner (v3.1 Hardened)",
+    version="3.1.0",
     lifespan=lifespan,
 )
 
@@ -388,18 +511,28 @@ class StatusUpdatePayload(BaseModel):
 
 @app.get("/api/health")
 def health_check() -> Dict:
-    return {"status": "ok", "version": "3.0.0"}
+    return {"status": "ok", "version": "3.1.0"}
 
 
 @app.get("/api/system/capabilities")
-def get_system_capabilities(_user: UserPublic = Depends(get_current_user)) -> Dict:
+def get_system_capabilities(_user: UserPublic = Depends(get_verified_user)) -> Dict:
     caps = detect_scanner_capabilities()
     latest_job = storage.get_latest_scan_job()
+    db_size_kb = round(storage.db_path.stat().st_size / 1024, 1) if storage.db_path.exists() else 0.0
     return {
         **caps,
         "total_targets": storage.count_targets(),
+        "db_size_kb": db_size_kb,
         "latest_job": latest_job.model_dump() if latest_job else None,
     }
+
+
+@app.post("/api/system/cleanup")
+def trigger_db_cleanup(request: Request, admin: UserPublic = Depends(require_admin)) -> Dict:
+    sec = storage.get_security_policy()
+    res = storage.cleanup_old_data(sec.retention_days)
+    _audit(admin.username, admin.role.value, "DB_CLEANUP_RUN", target="sentinel.db", request=request, details=f"retention={sec.retention_days}d, size={res['db_size_kb']}KB")
+    return res
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -417,15 +550,17 @@ def serve_dashboard():
 def login(payload: LoginRequest, request: Request, response: Response) -> Dict:
     _seed_default_admin_if_empty()
     uname = payload.username.strip().lower()
-    client_ip = request.client.host if request.client else "unknown"
-    rate_key = f"{client_ip}:{uname}"
+    cip = _client_ip(request)
+    rate_key = f"{cip}:{uname}"
     _check_rate_limit(rate_key)
 
     rec = storage.get_user_record_by_username(uname)
     if not rec or not verify_password(payload.password, rec["password_hash"]):
         _record_failure(rate_key)
+        _audit(uname or "unknown", "UNKNOWN", "LOGIN_FAILED", target=uname, request=request, outcome="FAILED", details="Invalid credentials")
         raise HTTPException(status_code=401, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     if not rec["is_active"]:
+        _audit(uname, rec["role"], "LOGIN_FAILED", target=uname, request=request, outcome="BLOCKED", details="Account disabled")
         raise HTTPException(status_code=403, detail="บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อ Admin")
 
     _clear_failures(rate_key)
@@ -441,22 +576,26 @@ def login(payload: LoginRequest, request: Request, response: Response) -> Dict:
             expires_at=expires,
             created_at=now.isoformat().replace("+00:00", "Z"),
         )
-        return {
-            "status": "2fa_required",
-            "mfa_token": mfa_token,
-            "username": rec["username"],
-        }
+        return {"status": "2fa_required", "mfa_token": mfa_token, "username": rec["username"]}
 
     storage.update_user_fields(rec["user_id"], last_login_at=_utc_now_iso())
     raw_token = _issue_session_cookie(request, response, rec["user_id"])
     updated = storage.get_user_record_by_id(rec["user_id"])
-    return {"status": "ok", "token": raw_token, "user": _record_to_public(updated).model_dump()}
+    pub = _record_to_public(updated)
+    sec = storage.get_security_policy()
+    _audit(pub.username, pub.role.value, "LOGIN_SUCCESS", target=pub.username, request=request)
+    return {
+        "status": "ok",
+        "token": raw_token,
+        "user": pub.model_dump(),
+        "security_policy": sec.model_dump(),
+    }
 
 
 @app.post("/api/auth/verify-2fa")
 def verify_2fa(payload: Verify2FARequest, request: Request, response: Response) -> Dict:
-    client_ip = request.client.host if request.client else "unknown"
-    rate_key = f"2fa:{client_ip}"
+    cip = _client_ip(request)
+    rate_key = f"2fa:{cip}"
     _check_rate_limit(rate_key)
 
     sess = storage.get_session(hash_token(payload.mfa_token), kind="mfa_pending")
@@ -481,24 +620,34 @@ def verify_2fa(payload: Verify2FARequest, request: Request, response: Response) 
     )
     if not ok:
         _record_failure(rate_key)
+        _audit(rec["username"], rec["role"], "LOGIN_2FA_FAILED", target=rec["username"], request=request, outcome="FAILED")
         raise HTTPException(status_code=401, detail="รหัส 2FA (6 หลัก) ไม่ถูกต้องหรือถูกใช้ไปแล้ว")
 
     _clear_failures(rate_key)
     storage.delete_session(sess["token_hash"])
-    storage.update_user_fields(
-        rec["user_id"],
-        last_totp_step=matched_step,
-        last_login_at=_utc_now_iso(),
-    )
+    storage.update_user_fields(rec["user_id"], last_totp_step=matched_step, last_login_at=_utc_now_iso())
     raw_token = _issue_session_cookie(request, response, rec["user_id"])
     updated = storage.get_user_record_by_id(rec["user_id"])
-    return {"status": "ok", "token": raw_token, "user": _record_to_public(updated).model_dump()}
+    pub = _record_to_public(updated)
+    sec = storage.get_security_policy()
+    _audit(pub.username, pub.role.value, "LOGIN_2FA_SUCCESS", target=pub.username, request=request)
+    return {
+        "status": "ok",
+        "token": raw_token,
+        "user": pub.model_dump(),
+        "security_policy": sec.model_dump(),
+    }
 
 
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response) -> Dict:
     raw_token = _extract_session_token(request)
     if raw_token:
+        sess = storage.get_session(hash_token(raw_token), kind="session")
+        if sess:
+            rec = storage.get_user_record_by_id(sess["user_id"])
+            if rec:
+                _audit(rec["username"], rec["role"], "LOGOUT", target=rec["username"], request=request)
         storage.delete_session(hash_token(raw_token))
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
     return {"status": "logged_out"}
@@ -506,22 +655,31 @@ def logout(request: Request, response: Response) -> Dict:
 
 @app.get("/api/auth/me")
 def get_me(user: UserPublic = Depends(get_current_user)) -> Dict:
-    return user.model_dump()
+    sec = storage.get_security_policy()
+    return {
+        **user.model_dump(),
+        "password_change_required": bool(sec.enforce_password_change and user.must_change_password),
+        "twofa_setup_required": bool(sec.enforce_2fa_all and not user.totp_enabled),
+    }
 
 
 @app.post("/api/auth/change-password")
 def change_password(
     payload: ChangePasswordRequest,
+    request: Request,
     user: UserPublic = Depends(get_current_user),
 ) -> Dict:
     rec = storage.get_user_record_by_id(user.user_id)
     if not rec or not verify_password(payload.current_password, rec["password_hash"]):
         raise HTTPException(status_code=400, detail="รหัสผ่านเดิมไม่ถูกต้อง")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(status_code=400, detail="รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม")
     updated = storage.update_user_fields(
         user.user_id,
         password_hash=hash_password(payload.new_password),
         must_change_password=0,
     )
+    _audit(user.username, user.role.value, "PASSWORD_CHANGED", target=user.username, request=request)
     return {"status": "ok", "user": updated.model_dump()}
 
 
@@ -537,6 +695,7 @@ def setup_2fa(user: UserPublic = Depends(get_current_user)) -> Dict:
 @app.post("/api/auth/2fa/enable")
 def enable_2fa(
     payload: Enable2FARequest,
+    request: Request,
     user: UserPublic = Depends(get_current_user),
 ) -> Dict:
     rec = storage.get_user_record_by_id(user.user_id)
@@ -553,14 +712,19 @@ def enable_2fa(
         totp_enabled=1,
         last_totp_step=matched_step,
     )
+    _audit(user.username, user.role.value, "2FA_ENABLED", target=user.username, request=request)
     return {"status": "2fa_enabled", "user": updated.model_dump()}
 
 
 @app.post("/api/auth/2fa/disable")
 def disable_2fa(
     payload: Disable2FARequest,
+    request: Request,
     user: UserPublic = Depends(get_current_user),
 ) -> Dict:
+    sec = storage.get_security_policy()
+    if sec.enforce_2fa_all:
+        raise HTTPException(status_code=403, detail="ไม่สามารถปิด 2FA ได้เนื่องจากองค์กรเปิดนโยบายบังคับใช้ 2FA ทุกคน")
     rec = storage.get_user_record_by_id(user.user_id)
     if not rec or not verify_password(payload.password, rec["password_hash"]):
         raise HTTPException(status_code=400, detail="รหัสผ่านไม่ถูกต้อง")
@@ -575,7 +739,188 @@ def disable_2fa(
         totp_enabled=0,
         last_totp_step=None,
     )
+    _audit(user.username, user.role.value, "2FA_DISABLED", target=user.username, request=request)
     return {"status": "2fa_disabled", "user": updated.model_dump()}
+
+
+# ---------------- Enterprise Security Policy, Scope Guard, Alerts & Audit Logs ----------------
+
+
+@app.get("/api/security/policy")
+def get_security_policy(_user: UserPublic = Depends(get_verified_user)) -> Dict:
+    return storage.get_security_policy().model_dump()
+
+
+@app.put("/api/security/policy")
+def update_security_policy(
+    payload: SecurityPolicy,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    if payload.enforce_2fa_all and not admin.totp_enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="กรุณาเปิดใช้งาน 2FA บนบัญชี Admin ของคุณก่อน เพื่อป้องกันการล็อกตัวเองออกจากระบบ",
+        )
+    storage.save_security_policy(payload)
+    _audit(
+        admin.username,
+        admin.role.value,
+        "SECURITY_POLICY_UPDATED",
+        target="security_policy",
+        request=request,
+        details=f"enforce_pw={payload.enforce_password_change}, enforce_2fa={payload.enforce_2fa_all}, retention={payload.retention_days}d",
+    )
+    return payload.model_dump()
+
+
+@app.get("/api/security/scope")
+def get_scope_policy(_user: UserPublic = Depends(get_verified_user)) -> Dict:
+    return storage.get_scope_policy(ALLOWED_CIDRS_FILE).model_dump()
+
+
+@app.put("/api/security/scope")
+def update_scope_policy(
+    payload: ScopePolicy,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    cleaned_allowed = []
+    for raw in payload.allowed_cidrs:
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            cleaned_allowed.append(str(ipaddress.ip_network(s, strict=False)))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"รูปแบบ Allowed CIDR ไม่ถูกต้อง: {s}") from exc
+
+    cleaned_blocked = []
+    for raw in payload.blocked_cidrs:
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            cleaned_blocked.append(str(ipaddress.ip_network(s, strict=False)))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"รูปแบบ Blocked CIDR ไม่ถูกต้อง: {s}") from exc
+
+    if payload.enforce and not cleaned_allowed:
+        raise HTTPException(status_code=400, detail="ต้องระบุอย่างน้อย 1 Allowed CIDR ก่อนเปิดใช้งาน Hard Scope")
+
+    final_policy = ScopePolicy(enforce=payload.enforce, allowed_cidrs=cleaned_allowed, blocked_cidrs=cleaned_blocked)
+    storage.save_scope_policy(final_policy)
+    _audit(
+        admin.username,
+        admin.role.value,
+        "SCOPE_POLICY_UPDATED",
+        target="scope_policy",
+        request=request,
+        details=f"enforce={final_policy.enforce}, allowed={len(cleaned_allowed)}, blocked={len(cleaned_blocked)}",
+    )
+    return final_policy.model_dump()
+
+
+@app.get("/api/alerts/config")
+def get_alert_config(_admin: UserPublic = Depends(require_admin)) -> Dict:
+    return storage.get_alert_config().model_dump()
+
+
+@app.put("/api/alerts/config")
+def update_alert_config(
+    payload: AlertConfig,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    if payload.webhook_url.strip():
+        try:
+            payload.webhook_url = validate_webhook_url(payload.webhook_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload.enabled and not payload.webhook_url:
+        raise HTTPException(status_code=400, detail="กรุณาระบุ Webhook URL ก่อนเปิดใช้งานการแจ้งเตือน")
+    storage.save_alert_config(payload)
+    _audit(
+        admin.username,
+        admin.role.value,
+        "ALERT_CONFIG_UPDATED",
+        target=payload.channel_type,
+        request=request,
+        details=f"enabled={payload.enabled}, min_sev={payload.min_severity}, cooldown={payload.cooldown_minutes}m",
+    )
+    return payload.model_dump()
+
+
+@app.post("/api/alerts/test")
+async def test_alert_webhook(request: Request, admin: UserPublic = Depends(require_admin)) -> Dict:
+    cfg = storage.get_alert_config()
+    if not cfg.webhook_url.strip():
+        raise HTTPException(status_code=400, detail="ยังไม่ได้ตั้งค่า Webhook URL")
+    sample = PortFinding(
+        finding_id="FND-TEST-001",
+        scan_id="SCAN-TEST",
+        cloud_provider="INET Cloud",
+        account_or_vdc="vdc-prod-test",
+        region="TH-BKK-IDC3",
+        resource_name="sentinel-alert-test",
+        resource_type="Test Notification",
+        public_ip="203.154.82.41",
+        port=6379,
+        service="Redis (Test Alert)",
+        severity=Severity.CRITICAL,
+        category="Test",
+        status=FindingStatus.OPEN,
+        is_new_drift=True,
+        owner=admin.username,
+        team="SecOps",
+        firewall_ref="edge-gw-test",
+        description="Test alert from CloudPort Sentinel",
+        remediation="No action needed — this is a connectivity test.",
+    )
+    payload = build_alert_payload(cfg.channel_type, "CloudPort Sentinel — Test Alert Notification", [sample], "SCAN-TEST")
+    ok, msg = await asyncio.to_thread(send_webhook_sync, cfg.webhook_url, payload)
+    _audit(admin.username, admin.role.value, "ALERT_TEST_SENT", target=cfg.channel_type, request=request, outcome="SUCCESS" if ok else "FAILED", details=msg)
+    if not ok:
+        raise HTTPException(status_code=502, detail=f"ส่ง Webhook ไม่สำเร็จ: {msg}")
+    return {"status": "sent", "detail": msg}
+
+
+@app.get("/api/audit/logs")
+def get_audit_logs(
+    page: int = 1,
+    page_size: int = 50,
+    search: str = "",
+    action: str = "All",
+    _admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    return storage.query_audit_logs_paginated(page=page, page_size=page_size, search=search, action=action)
+
+
+@app.get("/api/audit/export.csv")
+def export_audit_logs_csv(_admin: UserPublic = Depends(require_admin)):
+    logs = storage.list_audit_logs_for_export(limit=10000)
+    cols = ["log_id", "timestamp", "actor_username", "actor_role", "action", "target", "ip_address", "outcome", "details"]
+
+    def generate():
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+        writer.writerow(cols)
+        yield buf.getvalue()
+        buf.seek(0)
+        buf.truncate(0)
+        for item in logs:
+            d = item.model_dump()
+            writer.writerow([d.get(c, "") for c in cols])
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate(0)
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="cloudport-sentinel-audit-log.csv"'},
+    )
 
 
 # ---------------- User Management Endpoints (Admin Only) ----------------
@@ -587,7 +932,11 @@ def list_users(_admin: UserPublic = Depends(require_admin)) -> List[Dict]:
 
 
 @app.post("/api/users")
-def create_user(payload: CreateUserRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def create_user(
+    payload: CreateUserRequest,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     uname = payload.username.strip().lower()
     if not USERNAME_RE.match(uname):
         raise HTTPException(status_code=400, detail="Username ต้องเป็น a-z, 0-9, ., _, - ยาว 3-40 ตัวอักษร")
@@ -602,6 +951,7 @@ def create_user(payload: CreateUserRequest, _admin: UserPublic = Depends(require
         created_at=_utc_now_iso(),
         must_change_password=True,
     )
+    _audit(admin.username, admin.role.value, "USER_CREATED", target=user.username, request=request, details=f"role={user.role.value}")
     return user.model_dump()
 
 
@@ -609,6 +959,7 @@ def create_user(payload: CreateUserRequest, _admin: UserPublic = Depends(require
 def update_user(
     user_id: str,
     payload: UpdateUserRequest,
+    request: Request,
     admin: UserPublic = Depends(require_admin),
 ) -> Dict:
     rec = storage.get_user_record_by_id(user_id)
@@ -625,30 +976,40 @@ def update_user(
         raise HTTPException(status_code=400, detail="ไม่สามารถปิดบัญชีที่กำลังใช้งานอยู่ได้")
 
     updates = {}
+    notes = []
     if payload.display_name is not None:
         updates["display_name"] = payload.display_name.strip() or rec["username"]
     if payload.role is not None:
         updates["role"] = payload.role.value
+        notes.append(f"role={payload.role.value}")
     if payload.is_active is not None:
         updates["is_active"] = 1 if payload.is_active else 0
+        notes.append(f"active={payload.is_active}")
         if not payload.is_active:
             storage.delete_user_sessions(user_id)
     if payload.new_password:
         updates["password_hash"] = hash_password(payload.new_password)
         updates["must_change_password"] = 1
         storage.delete_user_sessions(user_id)
+        notes.append("password_reset")
     if payload.reset_2fa:
         updates["totp_secret"] = None
         updates["totp_pending_secret"] = None
         updates["totp_enabled"] = 0
         updates["last_totp_step"] = None
+        notes.append("2fa_reset")
 
     updated = storage.update_user_fields(user_id, **updates)
+    _audit(admin.username, admin.role.value, "USER_UPDATED", target=rec["username"], request=request, details=", ".join(notes))
     return updated.model_dump()
 
 
 @app.delete("/api/users/{user_id}")
-def delete_user(user_id: str, admin: UserPublic = Depends(require_admin)) -> Dict:
+def delete_user(
+    user_id: str,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     if user_id == admin.user_id:
         raise HTTPException(status_code=400, detail="ไม่สามารถลบบัญชีของตัวเองได้")
     rec = storage.get_user_record_by_id(user_id)
@@ -657,6 +1018,7 @@ def delete_user(user_id: str, admin: UserPublic = Depends(require_admin)) -> Dic
     if rec["role"] == "ADMIN" and rec["is_active"] and storage.count_active_admins() <= 1:
         raise HTTPException(status_code=400, detail="ไม่สามารถลบ Admin คนสุดท้ายของระบบได้")
     storage.delete_user(user_id)
+    _audit(admin.username, admin.role.value, "USER_DELETED", target=rec["username"], request=request)
     return {"deleted": user_id}
 
 
@@ -664,8 +1026,7 @@ def delete_user(user_id: str, admin: UserPublic = Depends(require_admin)) -> Dic
 
 
 @app.get("/api/overview")
-def get_overview(user: UserPublic = Depends(get_current_user)) -> Dict:
-    """Lightweight overview engineered for 10,000-100,000+ targets using SQL stats + page 1 slices."""
+def get_overview(user: UserPublic = Depends(get_verified_user)) -> Dict:
     _run_demo_seed_if_empty()
     latest = storage.get_latest_scan()
     stats = storage.get_dashboard_stats(latest.scan_id if latest else None)
@@ -676,6 +1037,9 @@ def get_overview(user: UserPublic = Depends(get_current_user)) -> Dict:
     scheduler = storage.get_scheduler_config()
     latest_job = storage.get_latest_scan_job()
     caps = detect_scanner_capabilities()
+    caps["db_size_kb"] = round(storage.db_path.stat().st_size / 1024, 1) if storage.db_path.exists() else 0.0
+    scope_policy = storage.get_scope_policy(ALLOWED_CIDRS_FILE)
+    security_policy = storage.get_security_policy()
 
     summary_dict = latest.model_dump() if latest else None
     if summary_dict:
@@ -702,9 +1066,14 @@ def get_overview(user: UserPublic = Depends(get_current_user)) -> Dict:
         "scheduler": scheduler.model_dump(),
         "capabilities": caps,
         "latest_job": latest_job.model_dump() if latest_job else None,
+        "recent_jobs": [j.model_dump() for j in storage.list_recent_scan_jobs(limit=10)],
+        "scope_policy": scope_policy.model_dump(),
+        "security_policy": security_policy.model_dump(),
     }
     if user.role == UserRole.ADMIN:
         payload["users"] = [u.model_dump() for u in storage.list_users()]
+        payload["alert_config"] = storage.get_alert_config().model_dump()
+        payload["audit_page"] = storage.query_audit_logs_paginated(page=1, page_size=30)
     return payload
 
 
@@ -715,33 +1084,30 @@ def list_targets_paginated(
     search: str = "",
     provider: str = "All",
     tier: str = "ALL",
-    _user: UserPublic = Depends(get_current_user),
+    _user: UserPublic = Depends(get_verified_user),
 ) -> Dict:
     _seed_initial_targets_if_empty()
-    return storage.query_targets_paginated(
-        page=page,
-        page_size=page_size,
-        search=search,
-        provider=provider,
-        tier=tier,
-    )
+    return storage.query_targets_paginated(page=page, page_size=page_size, search=search, provider=provider, tier=tier)
 
 
 @app.get("/api/targets")
-def list_targets(
-    limit: int = 500,
-    _user: UserPublic = Depends(get_current_user),
-) -> List[Dict]:
+def list_targets(limit: int = 500, _user: UserPublic = Depends(get_verified_user)) -> List[Dict]:
     _seed_initial_targets_if_empty()
     return storage.query_targets_paginated(page=1, page_size=min(limit, 500))["items"]
 
 
 @app.post("/api/targets")
-def create_target(req: CreateTargetRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def create_target(
+    req: CreateTargetRequest,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     try:
         ips = _expand_ip_or_cidr(req.public_ip)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _enforce_scope_policy(ips, actor_username=admin.username, actor_role=admin.role.value, request=request)
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     tier = "CRITICAL" if req.tier.upper() == "CRITICAL" else "STANDARD"
@@ -759,13 +1125,14 @@ def create_target(req: CreateTargetRequest, _admin: UserPublic = Depends(require
                 owner=req.owner.strip() or "unassigned@company.co.th",
                 team=req.team.strip() or "Infra Ops",
                 firewall_ref=req.firewall_ref.strip() or "edge-gw-default",
-                changed_by=req.owner.strip() or "manual-entry",
+                changed_by=admin.username,
                 changed_at=now_str,
                 tier=tier,
             )
         )
 
     added = storage.upsert_targets_batch(batch)
+    _audit(admin.username, admin.role.value, "TARGET_ADDED", target=req.public_ip, request=request, details=f"count={added}, provider={req.cloud_provider.value}, tier={tier}")
     return {
         "added_count": added,
         "total_targets": storage.count_targets(),
@@ -774,12 +1141,17 @@ def create_target(req: CreateTargetRequest, _admin: UserPublic = Depends(require
 
 
 @app.post("/api/targets/bulk")
-def create_targets_bulk(req: BulkTargetsRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def create_targets_bulk(
+    req: BulkTargetsRequest,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     batch: List[CloudAsset] = []
     errors: List[str] = []
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     provider_lookup = {p.value.lower(): p for p in CloudProvider}
     default_tier = "CRITICAL" if req.default_tier.upper() == "CRITICAL" else "STANDARD"
+    total_added = 0
 
     for line_no, raw_line in enumerate(req.lines.splitlines(), start=1):
         line = raw_line.strip()
@@ -795,8 +1167,10 @@ def create_targets_bulk(req: BulkTargetsRequest, _admin: UserPublic = Depends(re
 
         try:
             ips = _expand_ip_or_cidr(ip_or_cidr)
-        except ValueError as exc:
-            errors.append(f"Line {line_no}: {exc}")
+            _enforce_scope_policy(ips, actor_username=admin.username, actor_role=admin.role.value, request=request)
+        except (ValueError, HTTPException) as exc:
+            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            errors.append(f"Line {line_no}: {detail}")
             continue
 
         for ip in ips:
@@ -812,16 +1186,17 @@ def create_targets_bulk(req: BulkTargetsRequest, _admin: UserPublic = Depends(re
                     owner=owner,
                     team=req.default_team,
                     firewall_ref="edge-gw-default",
-                    changed_by=owner,
+                    changed_by=admin.username,
                     changed_at=now_str,
                     tier=tier,
                 )
             )
             if len(batch) >= 10000:
-                storage.upsert_targets_batch(batch)
+                total_added += storage.upsert_targets_batch(batch)
                 batch.clear()
 
-    total_added = storage.upsert_targets_batch(batch)
+    total_added += storage.upsert_targets_batch(batch)
+    _audit(admin.username, admin.role.value, "TARGET_BULK_IMPORTED", target=f"{total_added} IPs", request=request, details=f"errors={len(errors)}")
     return {
         "added_count": total_added,
         "total_targets": storage.count_targets(),
@@ -831,20 +1206,29 @@ def create_targets_bulk(req: BulkTargetsRequest, _admin: UserPublic = Depends(re
 
 
 @app.delete("/api/targets/{asset_id}")
-def delete_target(asset_id: str, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def delete_target(
+    asset_id: str,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     deleted = storage.delete_target(asset_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Target not found")
+    _audit(admin.username, admin.role.value, "TARGET_DELETED", target=asset_id, request=request)
     return {"deleted": asset_id, "total_targets": storage.count_targets()}
 
 
 @app.get("/api/scheduler")
-def get_scheduler(_user: UserPublic = Depends(get_current_user)) -> Dict:
+def get_scheduler(_user: UserPublic = Depends(get_verified_user)) -> Dict:
     return storage.get_scheduler_config().model_dump()
 
 
 @app.put("/api/scheduler")
-def update_scheduler(cfg: SchedulerConfig, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def update_scheduler(
+    cfg: SchedulerConfig,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     next_run = (
         (datetime.now(timezone.utc) + timedelta(minutes=cfg.interval_minutes))
         .isoformat()
@@ -856,6 +1240,7 @@ def update_scheduler(cfg: SchedulerConfig, _admin: UserPublic = Depends(require_
     cfg.last_run_at = existing.last_run_at
     cfg.next_run_at = next_run
     storage.save_scheduler_config(cfg)
+    _audit(admin.username, admin.role.value, "SCHEDULER_UPDATED", target=f"{cfg.interval_minutes}m", request=request, details=f"enabled={cfg.enabled}, tier={cfg.target_tier}, rate={cfg.rate_pps}pps")
     return cfg.model_dump()
 
 
@@ -868,7 +1253,7 @@ def list_findings_paginated(
     severity: str = "All",
     status: str = "OPEN",
     drift_only: bool = False,
-    _user: UserPublic = Depends(get_current_user),
+    _user: UserPublic = Depends(get_verified_user),
 ) -> Dict:
     _run_demo_seed_if_empty()
     return storage.query_findings_paginated(
@@ -887,9 +1272,8 @@ def export_findings_csv(
     status: str = "All",
     provider: str = "All",
     severity: str = "All",
-    _user: UserPublic = Depends(get_current_user),
+    _user: UserPublic = Depends(get_verified_user),
 ):
-    """Streaming CSV export directly from SQLite — handles 10,000+ findings cleanly."""
     findings = storage.get_findings()
     cols = [
         "finding_id", "severity", "status", "cloud_provider", "region", "account_or_vdc",
@@ -931,7 +1315,7 @@ def list_findings(
     severity: Optional[str] = None,
     status: Optional[str] = None,
     limit: int = 500,
-    _user: UserPublic = Depends(get_current_user),
+    _user: UserPublic = Depends(get_verified_user),
 ) -> List[Dict]:
     _run_demo_seed_if_empty()
     res = storage.query_findings_paginated(
@@ -948,47 +1332,64 @@ def list_findings(
 def patch_finding_status(
     finding_id: str,
     payload: StatusUpdatePayload,
-    _admin: UserPublic = Depends(require_admin),
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
 ) -> Dict:
     updated = storage.update_finding_status(finding_id, payload.status)
     if not updated:
         raise HTTPException(status_code=404, detail="Finding not found")
+    _audit(admin.username, admin.role.value, "FINDING_STATUS_CHANGED", target=f"{updated.public_ip}:{updated.port}", request=request, details=f"status={payload.status.value}")
     return updated.model_dump()
 
 
 @app.get("/api/allowlist")
-def get_allowlist(_user: UserPublic = Depends(get_current_user)) -> List[Dict]:
+def get_allowlist(_user: UserPublic = Depends(get_verified_user)) -> List[Dict]:
     _sync_allowlist_to_engine()
     return [a.model_dump() for a in storage.list_allowlist()]
 
 
 @app.post("/api/allowlist")
-def add_allowlist(entry: AllowlistEntry, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def add_allowlist(
+    entry: AllowlistEntry,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     storage.upsert_allowlist(entry)
     _sync_allowlist_to_engine()
     for f in storage.get_findings():
         if f.public_ip == entry.ip and f.port == entry.port:
             storage.update_finding_status(f.finding_id, FindingStatus.ALLOWLISTED)
+    _audit(admin.username, admin.role.value, "ALLOWLIST_ADDED", target=f"{entry.ip}:{entry.port}", request=request, details=entry.reason)
     return entry.model_dump()
 
 
 @app.delete("/api/allowlist/{entry_id}")
-def remove_allowlist(entry_id: str, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def remove_allowlist(
+    entry_id: str,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     deleted = storage.delete_allowlist(entry_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Allowlist entry not found")
     _sync_allowlist_to_engine()
+    _audit(admin.username, admin.role.value, "ALLOWLIST_REMOVED", target=entry_id, request=request)
     return {"deleted": entry_id}
 
 
 @app.get("/api/rules")
-def get_rules(_user: UserPublic = Depends(get_current_user)) -> List[Dict]:
+def get_rules(_user: UserPublic = Depends(get_verified_user)) -> List[Dict]:
     return [r.model_dump() for r in sorted(risk_engine.rules_by_port.values(), key=lambda x: x.port)]
 
 
 @app.post("/api/rules")
-def upsert_rule(rule: RiskRule, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def upsert_rule(
+    rule: RiskRule,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     risk_engine.rules_by_port[rule.port] = rule
+    _audit(admin.username, admin.role.value, "RULE_UPDATED", target=f"{rule.port}/tcp", request=request, details=f"{rule.service} ({rule.severity.value})")
     return rule.model_dump()
 
 
@@ -999,6 +1400,8 @@ async def execute_scan(
     req: ScanRequest,
     job: Optional[ScanJobStatus] = None,
     cancel_event: Optional[asyncio.Event] = None,
+    actor_username: str = "system",
+    actor_role: str = "SYSTEM",
 ) -> Dict:
     _sync_allowlist_to_engine()
     _seed_initial_targets_if_empty()
@@ -1021,6 +1424,8 @@ async def execute_scan(
         target_ips = req.custom_targets if req.custom_targets else [t.public_ip for t in registered]
         if not target_ips:
             raise HTTPException(status_code=400, detail="ไม่พบ Public IP เป้าหมายสำหรับสแกน")
+
+        _enforce_scope_policy(target_ips, actor_username=actor_username, actor_role=actor_role)
 
         if job:
             job.status = "RUNNING"
@@ -1118,6 +1523,7 @@ async def execute_scan(
         new_drift_count=len([e for e in drift_events if e.event_type == "PORT_OPENED"]),
     )
     storage.save_scan(summary, findings, drift_events)
+    await _dispatch_alerts_if_needed(scan_id, findings)
 
     if job:
         job.status = "COMPLETED"
@@ -1136,9 +1542,13 @@ async def execute_scan(
 
 
 @app.post("/api/scans/run")
-async def run_scan(req: ScanRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
-    # Auto-switch to non-blocking background job for large scans (>25 IPs) or when async_job=True
+async def run_scan(
+    req: ScanRequest,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     est_targets = len(req.custom_targets) if req.custom_targets else storage.count_targets()
+    _audit(admin.username, admin.role.value, "SCAN_STARTED", target=f"{est_targets} IPs", request=request, details=f"mode={req.mode}, tier={req.target_tier}, rate={req.rate_pps}pps")
     should_run_bg = req.async_job or (req.mode == "live_tcp" and est_targets > 25)
 
     if should_run_bg:
@@ -1164,7 +1574,7 @@ async def run_scan(req: ScanRequest, _admin: UserPublic = Depends(require_admin)
 
         async def _runner() -> None:
             try:
-                await execute_scan(req, job=job, cancel_event=cancel_ev)
+                await execute_scan(req, job=job, cancel_event=cancel_ev, actor_username=admin.username, actor_role=admin.role.value)
             except Exception as exc:
                 job.status = "FAILED"
                 job.stage = "FAILED"
@@ -1178,17 +1588,39 @@ async def run_scan(req: ScanRequest, _admin: UserPublic = Depends(require_admin)
         _active_job_tasks[job_id] = asyncio.create_task(_runner())
         return {"status": "started", "job": job.model_dump()}
 
-    return await execute_scan(req)
+    if not should_run_bg:
+        caps = detect_scanner_capabilities()
+        job = ScanJobStatus(
+            job_id=f"JOB-{uuid.uuid4().hex[:8].upper()}",
+            status="RUNNING",
+            stage="RUNNING",
+            mode=req.mode,
+            engine_used=caps["preferred_engine"],
+            providers=req.providers,
+            target_tier=req.target_tier,
+            total_targets=est_targets,
+            processed_targets=0,
+            open_ports_found=0,
+            rate_pps=req.rate_pps,
+            started_at=_utc_now_iso(),
+        )
+        storage.save_scan_job(job)
+        return await execute_scan(req, job=job, actor_username=admin.username, actor_role=admin.role.value)
 
 
 @app.get("/api/scans/jobs/latest")
-def get_latest_scan_job(_user: UserPublic = Depends(get_current_user)) -> Dict:
+def get_latest_scan_job(_user: UserPublic = Depends(get_verified_user)) -> Dict:
     job = storage.get_latest_scan_job()
     return {"job": job.model_dump() if job else None}
 
 
+@app.get("/api/scans/jobs/history")
+def get_scan_jobs_history(limit: int = 10, _user: UserPublic = Depends(get_verified_user)) -> List[Dict]:
+    return [j.model_dump() for j in storage.list_recent_scan_jobs(limit=min(limit, 50))]
+
+
 @app.get("/api/scans/jobs/{job_id}")
-def get_scan_job(job_id: str, _user: UserPublic = Depends(get_current_user)) -> Dict:
+def get_scan_job(job_id: str, _user: UserPublic = Depends(get_verified_user)) -> Dict:
     job = storage.get_scan_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Scan job not found")
@@ -1196,7 +1628,11 @@ def get_scan_job(job_id: str, _user: UserPublic = Depends(get_current_user)) -> 
 
 
 @app.post("/api/scans/jobs/{job_id}/cancel")
-def cancel_scan_job(job_id: str, _admin: UserPublic = Depends(require_admin)) -> Dict:
+def cancel_scan_job(
+    job_id: str,
+    request: Request,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
     ev = _active_job_cancel_events.get(job_id)
     if ev:
         ev.set()
@@ -1208,4 +1644,5 @@ def cancel_scan_job(job_id: str, _admin: UserPublic = Depends(require_admin)) ->
         job.stage = "CANCELLED"
         job.completed_at = _utc_now_iso()
         storage.save_scan_job(job)
+    _audit(admin.username, admin.role.value, "SCAN_CANCELLED", target=job_id, request=request)
     return job.model_dump()

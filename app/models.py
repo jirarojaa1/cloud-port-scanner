@@ -257,3 +257,37 @@ class UpdateUserRequest(BaseModel):
     is_active: Optional[bool] = None
     new_password: Optional[str] = Field(default=None, min_length=8, max_length=128)
     reset_2fa: bool = False
+
+
+class ScopePolicy(BaseModel):
+    enforce: bool = False
+    allowed_cidrs: List[str] = Field(default_factory=list)
+    blocked_cidrs: List[str] = Field(default_factory=lambda: ["169.254.0.0/16"])
+
+
+class SecurityPolicy(BaseModel):
+    enforce_password_change: bool = True
+    enforce_2fa_all: bool = False
+    retention_days: int = Field(default=30, ge=7, le=365)
+
+
+class AlertConfig(BaseModel):
+    enabled: bool = False
+    channel_type: str = "slack"  # slack, teams, webhook
+    webhook_url: str = ""
+    min_severity: str = "HIGH"  # CRITICAL, HIGH, MEDIUM
+    only_new_drift: bool = True
+    cooldown_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class AuditLogEntry(BaseModel):
+    log_id: str
+    timestamp: str
+    actor_username: str
+    actor_role: str
+    action: str
+    target: str = ""
+    ip_address: str = ""
+    outcome: str = "SUCCESS"
+    details: str = ""
+

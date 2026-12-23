@@ -7,41 +7,56 @@
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
-      --background: #0f1419;
-      --card: #161d26;
-      --border: #263241;
-      --foreground: #e6edf3;
-      --muted-foreground: #8b9bb0;
-      --code-foreground: #7dd3fc;
-      --primary: #2563eb;
-      --primary-foreground: #ffffff;
-      --link: #60a5fa;
-      --success: #22c55e;
-      --warning: #f59e0b;
-      --error: #ef4444;
-      --chart-1: #0ea5e9;
-      --chart-2: #3b82f6;
-      --chart-3: #eab308;
-      --chart-4: #14b8a6;
+      --color-background-primary: #ffffff;
+      --color-background-secondary: #f6f7f9;
+      --color-background-tertiary: #eceff3;
+      --color-background-info: #eaf2ff;
+      --color-background-danger: #fef0f0;
+      --color-background-success: #ecfdf3;
+      --color-background-warning: #fff8e6;
+      --color-text-primary: #14171f;
+      --color-text-secondary: #4e5969;
+      --color-text-tertiary: #7b8794;
+      --color-text-info: #1d5bd6;
+      --color-text-danger: #c92a2a;
+      --color-text-success: #0f7b4b;
+      --color-text-warning: #a15c07;
+      --color-border-primary: #cdd5df;
+      --color-border-secondary: #dde3eb;
+      --color-border-tertiary: #e6ebf1;
+      --color-border-info: #a8c7fa;
+      --color-border-danger: #f5b5b5;
+      --color-border-success: #a3e4c3;
+      --color-border-warning: #f6d38b;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --border-radius-md: 8px;
+      --border-radius-lg: 12px;
+      --border-radius-xl: 16px;
     }
-    @media (prefers-color-scheme: light) {
+    @media (prefers-color-scheme: dark) {
       :root {
-        --background: #f8fafc;
-        --card: #ffffff;
-        --border: #e2e8f0;
-        --foreground: #0f172a;
-        --muted-foreground: #475569;
-        --code-foreground: #0369a1;
-        --primary: #1d4ed8;
-        --primary-foreground: #ffffff;
-        --link: #2563eb;
-        --success: #16a34a;
-        --warning: #d97706;
-        --error: #dc2626;
-        --chart-1: #0284c7;
-        --chart-2: #2563eb;
-        --chart-3: #ca8a04;
-        --chart-4: #0d9488;
+        --color-background-primary: #12151c;
+        --color-background-secondary: #191e28;
+        --color-background-tertiary: #222836;
+        --color-background-info: rgba(59, 130, 246, 0.16);
+        --color-background-danger: rgba(239, 68, 68, 0.16);
+        --color-background-success: rgba(16, 185, 129, 0.16);
+        --color-background-warning: rgba(245, 158, 11, 0.16);
+        --color-text-primary: #f1f5f9;
+        --color-text-secondary: #94a3b8;
+        --color-text-tertiary: #64748b;
+        --color-text-info: #60a5fa;
+        --color-text-danger: #f87171;
+        --color-text-success: #34d399;
+        --color-text-warning: #fbbf24;
+        --color-border-primary: #334155;
+        --color-border-secondary: #283244;
+        --color-border-tertiary: #1e2636;
+        --color-border-info: rgba(96, 165, 250, 0.35);
+        --color-border-danger: rgba(248, 113, 113, 0.35);
+        --color-border-success: rgba(52, 211, 153, 0.35);
+        --color-border-warning: rgba(251, 191, 36, 0.35);
       }
     }
     * { box-sizing: border-box; }
@@ -123,6 +138,54 @@
     </div>
   </div>
 
+  <!-- ==================== MANDATORY ONBOARDING GATE (PASSWORD / 2FA) ==================== -->
+  <div id="onboarding-gate" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[var(--card)] border border-[var(--border)] p-6 space-y-5">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <span class="text-xs font-semibold px-2 py-0.5 rounded sev-HIGH">SECURITY POLICY REQUIRED</span>
+          <h2 id="gate-title" class="text-base font-semibold mt-2">จำเป็นต้องเปลี่ยนรหัสผ่านเริ่มต้น</h2>
+          <p id="gate-desc" class="text-xs text-[var(--muted-foreground)] mt-0.5">กรุณาดำเนินการให้เสร็จก่อนเข้าใช้งาน Dashboard</p>
+        </div>
+        <button id="btn-gate-logout" type="button" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer shrink-0">ออกจากระบบ</button>
+      </div>
+
+      <div id="gate-error" class="hidden rounded-lg p-3 text-xs sev-CRITICAL"></div>
+
+      <!-- Gate A: Mandatory Password Change -->
+      <form id="form-gate-password" class="hidden space-y-3 text-xs">
+        <div>
+          <label for="gp-cur" class="block font-medium mb-1">รหัสผ่านปัจจุบัน</label>
+          <input id="gp-cur" type="password" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+        </div>
+        <div>
+          <label for="gp-new" class="block font-medium mb-1">รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)</label>
+          <input id="gp-new" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+        </div>
+        <div>
+          <label for="gp-cf" class="block font-medium mb-1">ยืนยันรหัสผ่านใหม่</label>
+          <input id="gp-cf" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึกรหัสผ่านใหม่และเข้าใช้งาน</button>
+      </form>
+
+      <!-- Gate B: Mandatory 2FA Setup -->
+      <div id="box-gate-2fa" class="hidden space-y-3 text-xs">
+        <div class="flex flex-col items-center gap-3 p-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+          <div id="gate-qr-container" class="qr-box p-2 rounded-xl bg-white"></div>
+          <div id="gate-totp-secret" class="font-mono text-xs p-2 rounded bg-[var(--card)] border border-[var(--border)] break-all select-all w-full text-center"></div>
+        </div>
+        <form id="form-gate-2fa" class="space-y-3">
+          <div>
+            <label for="gate-totp-code" class="block font-medium mb-1">กรอกรหัส 6 หลักจากแอป Authenticator</label>
+            <input id="gate-totp-code" type="text" inputmode="numeric" maxlength="6" required placeholder="000000" class="w-full px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-center font-mono text-lg tracking-widest" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">ยืนยันเปิด 2FA และเข้าใช้งาน</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MAIN DASHBOARD APP ==================== -->
   <div id="app-shell" class="hidden max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 min-w-0">
 
@@ -175,22 +238,46 @@
       คุณกำลังใช้งานในสิทธิ์ <strong class="text-[var(--foreground)]">Viewer (อ่านอย่างเดียว)</strong> — สามารถดูรายงาน, กรองข้อมูล, Export CSV และตั้งค่า 2FA/รหัสผ่านของตนเองได้
     </div>
 
-    <!-- Live Background Scan Job Progress Banner -->
-    <div id="scan-banner" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2.5">
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2">
-          <span id="scan-stage-badge" class="px-2 py-0.5 rounded font-semibold provider-inet">RUNNING</span>
-          <span id="scan-status-text" class="font-medium text-[var(--foreground)]">กำลังสแกน...</span>
+    <!-- Always-Visible Live Scan Status Monitor + History -->
+    <section id="scan-status-card" class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span id="scan-state-dot" class="w-2.5 h-2.5 rounded-full bg-[var(--success)] shrink-0"></span>
+          <span id="scan-stage-badge" class="px-2 py-0.5 rounded font-semibold sev-LOW">READY / COMPLETED</span>
+          <span id="scan-status-text" class="font-medium text-[var(--foreground)]">พร้อมสแกน · รอบล่าสุด: SCAN-SEED-001</span>
         </div>
-        <div class="flex items-center gap-3">
-          <span id="scan-pct" class="font-mono text-[var(--muted-foreground)] tabular-nums">0%</span>
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <span id="scan-meta-text" class="font-mono text-[var(--muted-foreground)]"></span>
+          <span id="scan-pct" class="font-mono font-semibold text-[var(--foreground)] tabular-nums">100%</span>
           <button id="btn-cancel-job" type="button" class="admin-only hidden text-xs px-2.5 py-1 rounded sev-CRITICAL cursor-pointer">หยุดสแกน</button>
+          <button id="btn-toggle-scan-history" type="button" class="text-xs px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">
+            ประวัติการสแกน (<span id="scan-history-count">0</span>)
+          </button>
         </div>
       </div>
+
       <div class="w-full h-2 rounded-full bg-[var(--background)] overflow-hidden border border-[var(--border)]">
-        <div id="scan-bar" class="h-full bg-[var(--primary)] transition-all duration-300" style="width: 0%"></div>
+        <div id="scan-bar" class="h-full bg-[var(--success)] transition-all duration-300" style="width: 100%"></div>
       </div>
-    </div>
+
+      <!-- Expandable Recent Scan History Table -->
+      <div id="scan-history-panel" class="hidden pt-2 border-t border-[var(--border)] overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+              <th class="py-2 pr-3 font-medium">Job / Scan ID</th>
+              <th class="py-2 pr-3 font-medium">สถานะ</th>
+              <th class="py-2 pr-3 font-medium">Engine / Mode</th>
+              <th class="py-2 pr-3 font-medium">ความคืบหน้า (IPs)</th>
+              <th class="py-2 pr-3 font-medium">พอร์ตเปิด</th>
+              <th class="py-2 pr-3 font-medium">เริ่มเวลา</th>
+              <th class="py-2 font-medium">เสร็จเวลา</th>
+            </tr>
+          </thead>
+          <tbody id="scan-history-tbody" class="divide-y divide-[var(--border)]"></tbody>
+        </table>
+      </div>
+    </section>
 
     <!-- KPI Cards -->
     <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -259,6 +346,9 @@
       </button>
       <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="users">
         ผู้ใช้งาน &amp; 2FA (<span id="tab-count-users">1</span>)
+      </button>
+      <button class="tab-btn admin-only text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="enterprise">
+        Alerts · Scope Guard · Audit Log
       </button>
     </nav>
 
@@ -657,6 +747,148 @@
         </div>
       </div>
     </div>
+
+    <!-- TAB 6: ENTERPRISE HARDENING (ALERTS, SCOPE GUARD, SECURITY POLICY, AUDIT LOG) -->
+    <div id="panel-enterprise" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- 1. Security Enforcement Policy + DB Retention -->
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Security Hardening &amp; DB Auto-Retention</h2>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">บังคับเปลี่ยนรหัสผ่านเริ่มต้น, บังคับ 2FA ทุกคน, และล้างข้อมูลเก่าอัตโนมัติ</p>
+            </div>
+            <span id="db-size-chip" class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">DB: - KB</span>
+          </div>
+          <form id="form-sec-policy" class="space-y-2.5 text-xs">
+            <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="sec-enforce-pw" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span><strong>บังคับเปลี่ยนรหัสผ่านเริ่มต้น (Hard Gate)</strong> — ล็อก API จนกว่าผู้ใช้จะเปลี่ยนรหัสผ่านใหม่</span>
+            </label>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="sec-enforce-2fa" type="checkbox" class="accent-[var(--primary)]" />
+              <span><strong>บังคับเปิดใช้งาน 2FA ทุกคน</strong> — ผู้ใช้ทุกคนต้องสแกน QR ผูก Authenticator ก่อนเข้า Dashboard</span>
+            </label>
+            <div class="grid grid-cols-2 gap-2 items-end pt-1">
+              <div>
+                <label for="sec-retention" class="block text-[var(--muted-foreground)] mb-1">เก็บประวัติการสแกน (วัน)</label>
+                <input id="sec-retention" type="number" min="7" max="365" value="30" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+              </div>
+              <div class="flex gap-2">
+                <button type="submit" class="flex-1 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึกนโยบาย</button>
+                <button id="btn-run-cleanup" type="button" class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer" title="ล้างข้อมูลเก่าและ WAL Checkpoint">ล้าง DB ทันที</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- 2. Hard Scope Allowlist -->
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
+          <div>
+            <h2 class="text-sm font-semibold">Hard Scope Guard (Allowed / Blocked CIDRs)</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">ป้องกันการเผลอเพิ่มหรือสแกน IP นอกช่วงที่องค์กรเป็นเจ้าของ</p>
+          </div>
+          <form id="form-scope-policy" class="space-y-2.5 text-xs">
+            <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="scope-enforce" type="checkbox" class="accent-[var(--primary)]" />
+              <span><strong>เปิดใช้งาน Hard Scope Allowlist</strong> — อนุญาตเฉพาะ IP ที่อยู่ใน Allowed CIDRs ด้านล่างเท่านั้น</span>
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label for="scope-allowed" class="block text-[var(--muted-foreground)] mb-1">Allowed CIDRs (1 บรรทัดต่อ 1 ช่วง)</label>
+                <textarea id="scope-allowed" rows="3" placeholder="203.154.0.0/16&#10;43.208.0.0/16" class="w-full p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-xs"></textarea>
+              </div>
+              <div>
+                <label for="scope-blocked" class="block text-[var(--muted-foreground)] mb-1">Blocked / Exclusion CIDRs</label>
+                <textarea id="scope-blocked" rows="3" placeholder="169.254.0.0/16" class="w-full p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-xs"></textarea>
+              </div>
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึก Scope Guard</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 3. Real-Time Alerting (Slack / MS Teams / Generic Webhook) -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
+        <div>
+          <h2 class="text-sm font-semibold">Real-Time Alerting (Slack / Microsoft Teams / Webhook)</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">แจ้งเตือนทันทีเมื่อพบพอร์ตเสี่ยงเปิดใหม่ พร้อม Cooldown Deduplication ไม่ให้แจ้งเตือนซ้ำรัวๆ</p>
+        </div>
+        <form id="form-alert-config" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end text-xs">
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+            <input id="alert-enabled" type="checkbox" class="accent-[var(--primary)]" />
+            <span class="font-medium">เปิดแจ้งเตือน</span>
+          </label>
+          <div>
+            <label for="alert-channel" class="block text-[var(--muted-foreground)] mb-1">ช่องทาง (Channel)</label>
+            <select id="alert-channel" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="slack">Slack Webhook</option>
+              <option value="teams">Microsoft Teams</option>
+              <option value="webhook">Generic JSON (LINE / SIEM)</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 lg:col-span-2">
+            <label for="alert-url" class="block text-[var(--muted-foreground)] mb-1">Webhook URL (HTTPS)</label>
+            <input id="alert-url" type="url" placeholder="https://hooks.slack.com/services/..." class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+          </div>
+          <div>
+            <label for="alert-sev" class="block text-[var(--muted-foreground)] mb-1">ระดับขั้นต่ำ</label>
+            <select id="alert-sev" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="CRITICAL">CRITICAL เท่านั้น</option>
+              <option value="HIGH" selected>HIGH ขึ้นไป</option>
+              <option value="MEDIUM">MEDIUM ขึ้นไป</option>
+            </select>
+          </div>
+          <div>
+            <label for="alert-cooldown" class="block text-[var(--muted-foreground)] mb-1">Cooldown (นาที)</label>
+            <input id="alert-cooldown" type="number" min="5" max="1440" value="60" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+          </div>
+          <label class="sm:col-span-2 flex items-center gap-2 text-[var(--muted-foreground)] cursor-pointer">
+            <input id="alert-drift-only" type="checkbox" checked class="accent-[var(--primary)]" />
+            แจ้งเฉพาะพอร์ตเปิดใหม่ (New Drift Only)
+          </label>
+          <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2">
+            <button id="btn-test-alert" type="button" class="px-3.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">ส่งทดสอบ Webhook</button>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึกการแจ้งเตือน</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 4. Immutable Audit Log -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="p-3 sm:p-4 border-b border-[var(--border)] flex flex-wrap items-center gap-2">
+          <div class="mr-auto">
+            <h3 class="text-sm font-semibold">Immutable Security Audit Log (ISO 27001 / PDPA)</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">บันทึกทุกการล็อกอิน, การแก้ผู้ใช้, Scope Block, และการสั่งสแกน (ลบหรือแก้ไขไม่ได้)</p>
+          </div>
+          <input id="audit-search" type="text" placeholder="ค้นหา Actor, Action, Target..." class="px-3 py-1.5 text-xs rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+          <button id="btn-export-audit" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">Export Audit CSV</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2.5 px-4 font-medium">เวลา (UTC)</th>
+                <th class="py-2.5 px-4 font-medium">ผู้ดำเนินการ</th>
+                <th class="py-2.5 px-4 font-medium">Action</th>
+                <th class="py-2.5 px-4 font-medium">Target</th>
+                <th class="py-2.5 px-4 font-medium">Client IP</th>
+                <th class="py-2.5 px-4 font-medium">ผลลัพธ์</th>
+                <th class="py-2.5 px-4 font-medium">รายละเอียด</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 border-t border-[var(--border)] flex items-center justify-between gap-2 text-xs">
+          <span id="audit-page-info" class="text-[var(--muted-foreground)] font-mono">หน้า 1 / 1 (0 รายการ)</span>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-a-prev" type="button" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] disabled:opacity-40 cursor-pointer">← ก่อนหน้า</button>
+            <button id="btn-a-next" type="button" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] disabled:opacity-40 cursor-pointer">ถัดไป →</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Detail Drawer -->
@@ -821,9 +1053,14 @@
       stats: null,
       capabilities: { preferred_engine: "naabu_2stage", naabu_installed: true, nofile_soft: 65535, cpu_count: 4 },
       latestJob: null,
+      recentJobs: [],
       jobPollTimer: null,
       findingsPage: { items: JSON.parse(JSON.stringify(INITIAL_FINDINGS)), total: INITIAL_FINDINGS.length, page: 1, page_size: 50, total_pages: 1 },
       targetsPage: { items: JSON.parse(JSON.stringify(INITIAL_TARGETS)), total: INITIAL_TARGETS.length, page: 1, page_size: 50, total_pages: 1 },
+      auditPage: { items: [], total: 0, page: 1, page_size: 30, total_pages: 1 },
+      scopePolicy: { enforce: false, allowed_cidrs: ["203.154.0.0/16"], blocked_cidrs: ["169.254.0.0/16"] },
+      securityPolicy: { enforce_password_change: true, enforce_2fa_all: false, retention_days: 30 },
+      alertConfig: { enabled: false, channel_type: "slack", webhook_url: "", min_severity: "HIGH", only_new_drift: true, cooldown_minutes: 60 },
       drift: JSON.parse(JSON.stringify(INITIAL_DRIFT)),
       rules: JSON.parse(JSON.stringify(INITIAL_RULES)),
       allowlist: JSON.parse(JSON.stringify(INITIAL_ALLOWLIST)),
@@ -836,7 +1073,6 @@
 
     const SEV_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
 
-    // Unified fetch wrapper sending BOTH HttpOnly cookies AND Bearer token (guarantees iPad Safari / self-signed IP compatibility)
     async function apiFetch(url, options = {}) {
       const headers = new Headers(options.headers || {});
       if (state.authToken) headers.set("Authorization", `Bearer ${state.authToken}`);
@@ -854,6 +1090,14 @@
     function escapeHtml(str) {
       return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
+    function fmtTime(iso) {
+      if (!iso) return "-";
+      try {
+        return new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", hour12: false });
+      } catch (_) {
+        return String(iso).slice(0, 19).replace("T", " ");
+      }
+    }
     function showToast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
@@ -867,6 +1111,12 @@
       el.textContent = msg;
       el.classList.remove("hidden");
     }
+    function showGateError(msg) {
+      const el = document.getElementById("gate-error");
+      if (!msg) return el.classList.add("hidden");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
     function debounce(fn, ms) {
       let t;
       return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
@@ -875,21 +1125,47 @@
     function showAuthScreen() {
       stopJobPolling();
       document.getElementById("app-shell").classList.add("hidden");
+      document.getElementById("onboarding-gate").classList.add("hidden");
       document.getElementById("auth-screen").classList.remove("hidden");
       document.getElementById("form-login").classList.remove("hidden");
       document.getElementById("form-2fa-verify").classList.add("hidden");
       document.getElementById("preview-login-hint").classList.toggle("hidden", state.apiAvailable);
       showAuthError("");
     }
+    async function showOnboardingGate(code) {
+      stopJobPolling();
+      document.getElementById("app-shell").classList.add("hidden");
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("onboarding-gate").classList.remove("hidden");
+      showGateError("");
+      if (code === "PASSWORD_CHANGE_REQUIRED") {
+        document.getElementById("gate-title").textContent = "บังคับเปลี่ยนรหัสผ่านเริ่มต้น";
+        document.getElementById("gate-desc").textContent = "เพื่อความปลอดภัย กรุณาเปลี่ยนรหัสผ่านใหม่ก่อนเข้าใช้งาน Dashboard";
+        document.getElementById("form-gate-password").classList.remove("hidden");
+        document.getElementById("box-gate-2fa").classList.add("hidden");
+      } else {
+        document.getElementById("gate-title").textContent = "บังคับเปิดใช้งาน 2FA (Authenticator)";
+        document.getElementById("gate-desc").textContent = "นโยบายองค์กรกำหนดให้ทุกบัญชีต้องผูก 2FA ก่อนเข้าใช้งาน";
+        document.getElementById("form-gate-password").classList.add("hidden");
+        document.getElementById("box-gate-2fa").classList.remove("hidden");
+        const res = await apiFetch("/api/auth/2fa/setup", { method: "POST" });
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById("gate-qr-container").innerHTML = data.qr_svg;
+          document.getElementById("gate-totp-secret").textContent = data.secret;
+        }
+      }
+    }
     function showAppShell() {
       document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("onboarding-gate").classList.add("hidden");
       document.getElementById("app-shell").classList.remove("hidden");
       renderAll();
     }
     function switchTab(target) {
       state.activeTab = target;
       document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === target)));
-      ["exposures", "targets", "drift", "policy", "users"].forEach(id => {
+      ["exposures", "targets", "drift", "policy", "users", "enterprise"].forEach(id => {
         document.getElementById(`panel-${id}`).classList.toggle("hidden", id !== target);
       });
     }
@@ -955,6 +1231,9 @@
       document.getElementById("engine-chip").textContent = `Engine: ${engineLabel}`;
       document.getElementById("cap-details").textContent =
         `Active Engine: ${engineLabel} · CPU: ${caps.cpu_count || 1} cores · ulimit -n: ${caps.nofile_soft || 1024} · SQLite WAL Mode`;
+      if (caps.db_size_kb !== undefined) {
+        document.getElementById("db-size-chip").textContent = `DB: ${caps.db_size_kb} KB`;
+      }
 
       document.getElementById("kpi-crit-high").textContent = (st.critical + st.high).toLocaleString();
       document.getElementById("kpi-crit-sub").textContent = `${st.critical.toLocaleString()} Critical · ${st.high.toLocaleString()} High`;
@@ -1023,27 +1302,124 @@
       document.getElementById("sched-rate").value = s.rate_pps || 1500;
       document.getElementById("sched-conc").value = s.concurrency || 200;
       document.getElementById("sched-next-run").textContent = s.enabled
-        ? `Rate: ${s.rate_pps || 1500} pps · Conc: ${s.concurrency || 200} · ทุก ${s.interval_minutes} นาที`
+        ? `รอบถัดไป: ${s.next_run_at ? fmtTime(s.next_run_at) : `ทุก ${s.interval_minutes} นาที`} (${s.rate_pps || 1500} pps)`
         : "หยุดการสแกนอัตโนมัติ";
     }
 
     function renderJobBanner() {
       const job = state.latestJob;
-      const banner = document.getElementById("scan-banner");
+      const dot = document.getElementById("scan-state-dot");
+      const badge = document.getElementById("scan-stage-badge");
+      const text = document.getElementById("scan-status-text");
+      const meta = document.getElementById("scan-meta-text");
+      const pctEl = document.getElementById("scan-pct");
+      const bar = document.getElementById("scan-bar");
       const cancelBtn = document.getElementById("btn-cancel-job");
-      if (!job || !["QUEUED", "RUNNING"].includes(job.status)) {
-        banner.classList.add("hidden");
+
+      if (job && ["QUEUED", "RUNNING"].includes(job.status)) {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-[var(--primary)] animate-pulse shrink-0";
+        badge.textContent = `SCANNING · ${job.stage || job.status}`;
+        badge.className = "px-2 py-0.5 rounded font-semibold provider-inet";
+        const pct = job.total_targets > 0 ? Math.min(99, Math.round((job.processed_targets / job.total_targets) * 100)) : 10;
+        text.textContent = `กำลังสแกน ${job.processed_targets.toLocaleString()} / ${job.total_targets.toLocaleString()} IPs · พบพอร์ตเปิดแล้ว ${job.open_ports_found.toLocaleString()} พอร์ต`;
+        meta.textContent = `Engine: ${job.engine_used} · ${job.rate_pps} pps · เริ่ม ${fmtTime(job.started_at)}`;
+        pctEl.textContent = `${pct}%`;
+        bar.style.width = `${Math.max(8, pct)}%`;
+        bar.style.background = "var(--primary)";
+        cancelBtn.classList.toggle("hidden", !isAdmin());
+      } else if (job && (job.status === "FAILED" || job.status === "CANCELLED")) {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-[var(--error)] shrink-0";
+        badge.textContent = job.status;
+        badge.className = "px-2 py-0.5 rounded font-semibold sev-CRITICAL";
+        text.textContent = job.error ? `สแกนไม่สำเร็จ: ${job.error}` : `งานสแกน ${job.job_id} ถูกยกเลิกแล้ว`;
+        meta.textContent = `จบเมื่อ ${fmtTime(job.completed_at)}`;
+        pctEl.textContent = job.status;
+        bar.style.width = "100%";
+        bar.style.background = "var(--error)";
         cancelBtn.classList.add("hidden");
-        return;
+      } else if (job && job.status === "COMPLETED") {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-[var(--success)] shrink-0";
+        badge.textContent = "COMPLETED";
+        badge.className = "px-2 py-0.5 rounded font-semibold sev-LOW";
+        text.textContent = `สแกนล่าสุดเสร็จสมบูรณ์ (${job.scan_id || job.job_id}) · สแกนไป ${job.total_targets.toLocaleString()} IPs · พอร์ตเสี่ยงที่เปิด ${job.open_ports_found.toLocaleString()}`;
+        meta.textContent = `เสร็จเมื่อ ${fmtTime(job.completed_at)} · รอบอัตโนมัติถัดไป: ${state.scheduler?.enabled && state.scheduler?.next_run_at ? fmtTime(state.scheduler.next_run_at) : (state.scheduler?.enabled ? `ทุก ${state.scheduler.interval_minutes} นาที` : 'ปิดอยู่')}`;
+        pctEl.textContent = "100%";
+        bar.style.width = "100%";
+        bar.style.background = "var(--success)";
+        cancelBtn.classList.add("hidden");
+      } else {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-[var(--success)] shrink-0";
+        badge.textContent = "READY";
+        badge.className = "px-2 py-0.5 rounded font-semibold sev-LOW";
+        text.textContent = `พร้อมสแกน · ข้อมูลล่าสุด: ${state.scanId} · Auto-Scan ${state.scheduler?.enabled ? `ทุก ${state.scheduler.interval_minutes} นาที` : 'ปิดอยู่'}`;
+        meta.textContent = state.scheduler?.next_run_at ? `รอบถัดไป: ${fmtTime(state.scheduler.next_run_at)}` : "";
+        pctEl.textContent = "IDLE";
+        bar.style.width = "100%";
+        bar.style.background = "var(--success)";
+        cancelBtn.classList.add("hidden");
       }
-      banner.classList.remove("hidden");
-      cancelBtn.classList.toggle("hidden", !isAdmin());
-      const pct = job.total_targets > 0 ? Math.min(99, Math.round((job.processed_targets / job.total_targets) * 100)) : 10;
-      document.getElementById("scan-stage-badge").textContent = job.stage || job.status;
-      document.getElementById("scan-status-text").textContent =
-        `[${job.engine_used}] สแกนแล้ว ${job.processed_targets.toLocaleString()} / ${job.total_targets.toLocaleString()} IPs · พบพอร์ตเปิด ${job.open_ports_found.toLocaleString()} พอร์ต (${job.rate_pps} pps)`;
-      document.getElementById("scan-pct").textContent = `${pct}%`;
-      document.getElementById("scan-bar").style.width = `${Math.max(6, pct)}%`;
+
+      // Render Recent Scan History table
+      const hist = state.recentJobs || [];
+      document.getElementById("scan-history-count").textContent = hist.length;
+      document.getElementById("scan-history-tbody").innerHTML = hist.length ? hist.map(j => `
+        <tr>
+          <td class="py-2 pr-3 font-mono font-medium">${escapeHtml(j.scan_id || j.job_id)}</td>
+          <td class="py-2 pr-3"><span class="px-1.5 py-0.5 rounded font-semibold ${j.status === 'COMPLETED' ? 'sev-LOW' : j.status === 'RUNNING' || j.status === 'QUEUED' ? 'provider-inet' : 'sev-CRITICAL'}">${escapeHtml(j.status)}</span></td>
+          <td class="py-2 pr-3 font-mono text-[var(--muted-foreground)]">${escapeHtml(j.engine_used)} (${escapeHtml(j.mode)})</td>
+          <td class="py-2 pr-3 font-mono">${(j.processed_targets || 0).toLocaleString()} / ${(j.total_targets || 0).toLocaleString()}</td>
+          <td class="py-2 pr-3 font-mono">${(j.open_ports_found || 0).toLocaleString()}</td>
+          <td class="py-2 pr-3 font-mono text-[var(--muted-foreground)]">${escapeHtml(fmtTime(j.started_at))}</td>
+          <td class="py-2 font-mono text-[var(--muted-foreground)]">${escapeHtml(fmtTime(j.completed_at))}</td>
+        </tr>`).join("") : `<tr><td colspan="7" class="py-3 text-center text-[var(--muted-foreground)]">ยังไม่มีประวัติการสแกน (กด "เริ่มสแกนใหม่" หรือรอ Auto-Scan รอบถัดไป)</td></tr>`;
+    }
+
+    function renderEnterpriseSettings() {
+      const sp = state.securityPolicy || {};
+      document.getElementById("sec-enforce-pw").checked = !!sp.enforce_password_change;
+      document.getElementById("sec-enforce-2fa").checked = !!sp.enforce_2fa_all;
+      document.getElementById("sec-retention").value = sp.retention_days || 30;
+
+      const sc = state.scopePolicy || {};
+      document.getElementById("scope-enforce").checked = !!sc.enforce;
+      document.getElementById("scope-allowed").value = (sc.allowed_cidrs || []).join("\n");
+      document.getElementById("scope-blocked").value = (sc.blocked_cidrs || []).join("\n");
+
+      const al = state.alertConfig || {};
+      document.getElementById("alert-enabled").checked = !!al.enabled;
+      document.getElementById("alert-channel").value = al.channel_type || "slack";
+      document.getElementById("alert-url").value = al.webhook_url || "";
+      document.getElementById("alert-sev").value = al.min_severity || "HIGH";
+      document.getElementById("alert-cooldown").value = al.cooldown_minutes || 60;
+      document.getElementById("alert-drift-only").checked = al.only_new_drift !== false;
+    }
+
+    async function loadAuditPage(page = 1) {
+      if (!state.apiAvailable || !isAdmin()) return;
+      const q = document.getElementById("audit-search").value.trim();
+      const params = new URLSearchParams({ page: String(page), page_size: "30", search: q });
+      const res = await apiFetch(`/api/audit/logs?${params}`);
+      if (res.ok) {
+        state.auditPage = await res.json();
+        renderAuditLogs();
+      }
+    }
+
+    function renderAuditLogs() {
+      const ap = state.auditPage || { items: [], total: 0, page: 1, total_pages: 1 };
+      document.getElementById("audit-page-info").textContent = `หน้า ${ap.page} / ${ap.total_pages} (${ap.total.toLocaleString()} รายการ)`;
+      document.getElementById("btn-a-prev").disabled = ap.page <= 1;
+      document.getElementById("btn-a-next").disabled = ap.page >= ap.total_pages;
+      document.getElementById("audit-tbody").innerHTML = (ap.items || []).length ? ap.items.map(a => `
+        <tr class="hover:bg-[var(--background)]/60">
+          <td class="py-2 px-4 font-mono text-[var(--muted-foreground)] whitespace-nowrap">${escapeHtml(fmtTime(a.timestamp))}</td>
+          <td class="py-2 px-4 whitespace-nowrap"><span class="font-mono font-medium">${escapeHtml(a.actor_username)}</span> <span class="text-[var(--muted-foreground)]">(${escapeHtml(a.actor_role)})</span></td>
+          <td class="py-2 px-4 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-mono bg-[var(--background)] border border-[var(--border)]">${escapeHtml(a.action)}</span></td>
+          <td class="py-2 px-4 font-mono">${escapeHtml(a.target || "-")}</td>
+          <td class="py-2 px-4 font-mono text-[var(--muted-foreground)]">${escapeHtml(a.ip_address || "-")}</td>
+          <td class="py-2 px-4 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold ${a.outcome === 'SUCCESS' ? 'sev-LOW' : 'sev-CRITICAL'}">${escapeHtml(a.outcome)}</span></td>
+          <td class="py-2 px-4 text-[var(--muted-foreground)]">${escapeHtml(a.details || "-")}</td>
+        </tr>`).join("") : `<tr><td colspan="7" class="py-4 text-center text-[var(--muted-foreground)]">ยังไม่มีบันทึก Audit Log</td></tr>`;
     }
 
     function startJobPolling() {
@@ -1378,8 +1754,8 @@
         }
         if (data.token) { state.authToken = data.token; sessionStorage.setItem("cp_token", data.token); }
         state.currentUser = data.user;
-        await hydrateOverview();
-        showAppShell();
+        const st = await hydrateOverview();
+        if (st === "ok") showAppShell();
         return;
       }
       state.currentUser = state.users.find(u => u.username.toLowerCase() === username.toLowerCase()) || state.users[0];
@@ -1396,8 +1772,8 @@
         if (!res.ok) return showAuthError(data.detail || "รหัส 2FA ไม่ถูกต้อง");
         if (data.token) { state.authToken = data.token; sessionStorage.setItem("cp_token", data.token); }
         state.currentUser = data.user;
-        await hydrateOverview();
-        showAppShell();
+        const st = await hydrateOverview();
+        if (st === "ok") showAppShell();
         return;
       }
       state.currentUser = state.users[0];
@@ -1697,8 +2073,17 @@
 
     async function hydrateOverview() {
       const res = await apiFetch("/api/overview");
-      if (res.status === 401) { showAuthScreen(); return false; }
-      if (!res.ok) return false;
+      if (res.status === 401) { showAuthScreen(); return "auth"; }
+      if (res.status === 403) {
+        const err = await res.json().catch(() => ({}));
+        const code = err?.detail?.code;
+        if (code === "PASSWORD_CHANGE_REQUIRED" || code === "2FA_REQUIRED") {
+          await showOnboardingGate(code);
+          return "gate";
+        }
+        return "err";
+      }
+      if (!res.ok) return "err";
       const data = await res.json();
       if (data.user) state.currentUser = data.user;
       if (data.summary?.scan_id) state.scanId = data.summary.scan_id;
@@ -1711,25 +2096,166 @@
       if (Array.isArray(data.rules)) state.rules = data.rules;
       if (Array.isArray(data.users)) state.users = data.users;
       if (data.scheduler) state.scheduler = data.scheduler;
+      if (data.scope_policy) state.scopePolicy = data.scope_policy;
+      if (data.security_policy) state.securityPolicy = data.security_policy;
+      if (data.alert_config) state.alertConfig = data.alert_config;
+      if (data.audit_page) state.auditPage = data.audit_page;
       state.latestJob = data.latest_job || null;
+      state.recentJobs = Array.isArray(data.recent_jobs) ? data.recent_jobs : [];
       renderAll();
+      renderEnterpriseSettings();
+      renderAuditLogs();
       if (state.latestJob && ["QUEUED", "RUNNING"].includes(state.latestJob.status)) startJobPolling();
-      return true;
+      return "ok";
     }
+
+    // Toggle Recent Scan History drawer
+    document.getElementById("btn-toggle-scan-history").addEventListener("click", () => {
+      document.getElementById("scan-history-panel").classList.toggle("hidden");
+    });
+
+    // Mandatory Onboarding Gate handlers
+    document.getElementById("btn-gate-logout").addEventListener("click", async () => {
+      if (state.apiAvailable) await apiFetch("/api/auth/logout", { method: "POST" });
+      state.authToken = null; sessionStorage.removeItem("cp_token"); state.currentUser = null;
+      showAuthScreen();
+    });
+
+    document.getElementById("form-gate-password").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showGateError("");
+      const cur = document.getElementById("gp-cur").value;
+      const nw = document.getElementById("gp-new").value;
+      if (nw !== document.getElementById("gp-cf").value) return showGateError("รหัสผ่านใหม่ทั้ง 2 ช่องไม่ตรงกัน");
+      const res = await apiFetch("/api/auth/change-password", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_password: cur, new_password: nw })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showGateError(data.detail || "เปลี่ยนรหัสผ่านไม่สำเร็จ");
+      document.getElementById("gp-cur").value = ""; document.getElementById("gp-new").value = ""; document.getElementById("gp-cf").value = "";
+      const st = await hydrateOverview();
+      if (st === "ok") { showAppShell(); showToast("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว!"); }
+    });
+
+    document.getElementById("form-gate-2fa").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showGateError("");
+      const code = document.getElementById("gate-totp-code").value.trim();
+      const res = await apiFetch("/api/auth/2fa/enable", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showGateError(data.detail || "รหัส 6 หลักไม่ถูกต้อง");
+      document.getElementById("gate-totp-code").value = "";
+      const st = await hydrateOverview();
+      if (st === "ok") { showAppShell(); showToast("เปิดใช้งาน 2FA สำเร็จแล้ว!"); }
+    });
+
+    // Enterprise Hardening form handlers
+    document.getElementById("form-sec-policy").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        enforce_password_change: document.getElementById("sec-enforce-pw").checked,
+        enforce_2fa_all: document.getElementById("sec-enforce-2fa").checked,
+        retention_days: parseInt(document.getElementById("sec-retention").value, 10) || 30
+      };
+      if (state.apiAvailable) {
+        const res = await apiFetch("/api/security/policy", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(data.detail || "บันทึกไม่สำเร็จ");
+        state.securityPolicy = data;
+        await loadAuditPage(1);
+      } else { state.securityPolicy = payload; }
+      renderEnterpriseSettings();
+      showToast("บันทึกนโยบาย Security & Retention แล้ว");
+    });
+
+    document.getElementById("btn-run-cleanup").addEventListener("click", async () => {
+      if (!state.apiAvailable) return showToast("ล้าง DB เสร็จสิ้น (Preview)");
+      const res = await apiFetch("/api/system/cleanup", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.detail || "ล้าง DB ไม่สำเร็จ");
+      document.getElementById("db-size-chip").textContent = `DB: ${data.db_size_kb} KB`;
+      showToast(`ล้างข้อมูลเก่าแล้ว (ลบ ${data.expired_sessions_removed} sessions, ${data.old_scans_removed} scans · DB ${data.db_size_kb} KB)`);
+      await loadAuditPage(1);
+    });
+
+    document.getElementById("form-scope-policy").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        enforce: document.getElementById("scope-enforce").checked,
+        allowed_cidrs: document.getElementById("scope-allowed").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean),
+        blocked_cidrs: document.getElementById("scope-blocked").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+      };
+      if (state.apiAvailable) {
+        const res = await apiFetch("/api/security/scope", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(data.detail || "บันทึก Scope ไม่สำเร็จ");
+        state.scopePolicy = data;
+        await loadAuditPage(1);
+      } else { state.scopePolicy = payload; }
+      renderEnterpriseSettings();
+      showToast(payload.enforce ? "เปิดใช้งาน Hard Scope Allowlist แล้ว" : "บันทึกการตั้งค่า Scope Guard แล้ว");
+    });
+
+    document.getElementById("form-alert-config").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        enabled: document.getElementById("alert-enabled").checked,
+        channel_type: document.getElementById("alert-channel").value,
+        webhook_url: document.getElementById("alert-url").value.trim(),
+        min_severity: document.getElementById("alert-sev").value,
+        only_new_drift: document.getElementById("alert-drift-only").checked,
+        cooldown_minutes: parseInt(document.getElementById("alert-cooldown").value, 10) || 60
+      };
+      if (state.apiAvailable) {
+        const res = await apiFetch("/api/alerts/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(data.detail || "บันทึกการแจ้งเตือนไม่สำเร็จ");
+        state.alertConfig = data;
+        await loadAuditPage(1);
+      } else { state.alertConfig = payload; }
+      showToast("บันทึกการตั้งค่า Webhook Alert แล้ว");
+    });
+
+    document.getElementById("btn-test-alert").addEventListener("click", async () => {
+      if (!state.apiAvailable) return showToast("ส่งทดสอบ Webhook แล้ว (Preview)");
+      const res = await apiFetch("/api/alerts/test", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.detail || "ส่ง Webhook ไม่สำเร็จ");
+      showToast(`ส่งทดสอบแจ้งเตือนสำเร็จ (${data.detail})`);
+      await loadAuditPage(1);
+    });
+
+    document.getElementById("audit-search").addEventListener("input", debounce(() => loadAuditPage(1), 250));
+    document.getElementById("btn-a-prev").addEventListener("click", () => loadAuditPage(Math.max(1, state.auditPage.page - 1)));
+    document.getElementById("btn-a-next").addEventListener("click", () => loadAuditPage(Math.min(state.auditPage.total_pages, state.auditPage.page + 1)));
+    document.getElementById("btn-export-audit").addEventListener("click", async () => {
+      if (!state.apiAvailable) return showToast("Export Audit CSV (Preview)");
+      const res = await apiFetch("/api/audit/export.csv");
+      if (!res.ok) return showToast("Export Audit CSV ไม่สำเร็จ");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = "cloudport-sentinel-audit-log.csv"; a.click(); URL.revokeObjectURL(url);
+      showToast("ดาวน์โหลด Audit Log CSV แล้ว");
+    });
 
     async function bootstrap() {
       try {
         const health = await fetch("/api/health");
         if (health.ok) {
           state.apiAvailable = true;
-          const ok = await hydrateOverview();
-          if (ok) showAppShell();
-          else showAuthScreen();
+          const status = await hydrateOverview();
+          if (status === "ok") showAppShell();
+          else if (status === "auth") showAuthScreen();
           return;
         }
       } catch (_) {}
       state.apiAvailable = false;
       state.currentUser = state.users[0];
+      renderEnterpriseSettings();
       showAppShell();
     }
 

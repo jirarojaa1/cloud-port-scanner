@@ -13,10 +13,13 @@ from pathlib import Path
 
 import uvicorn
 
+from datetime import datetime, timezone
+
+from app.alerter import build_alert_payload, filter_alertable_findings, validate_webhook_url
 from app.auth import generate_totp_code, hash_password, verify_password, verify_totp_code
 from app.collectors.inet_cloud import INETCloudCollector
 from app.main import app
-from app.models import CloudAsset, CloudProvider, FindingStatus, PortScanResult, Severity
+from app.models import AlertConfig, CloudAsset, CloudProvider, FindingStatus, PortFinding, PortScanResult, Severity
 from app.qrcode_svg import generate_qr_svg
 from app.risk_engine import RiskEngine
 from app.scanner import ScopeGuardError, scan_targets_async, validate_targets
@@ -71,6 +74,69 @@ class TestCloudPortSentinel(unittest.TestCase):
 
         svg = generate_qr_svg(f"otpauth://totp/CloudPort:admin?secret={rfc_secret}&issuer=CloudPort")
         self.assertTrue(svg.startswith("<svg") and svg.endswith("</svg>"))
+
+    def test_alerter_ssrf_payloads_and_cooldown_dedup(self) -> None:
+        # SSRF protection must block localhost, loopback, link-local, cloud metadata
+        for bad in (
+            "http://127.0.0.1:8000/hook",
+            "http://localhost/hook",
+            "http://169.254.169.254/latest/meta-data/",
+            "ftp://hooks.slack.com/services/T00/B00/XXX",
+        ):
+            with self.assertRaises(ValueError):
+                validate_webhook_url(bad)
+
+        good_url = validate_webhook_url("https://hooks.slack.com/services/T000/B000/XXXX")
+        self.assertTrue(good_url.startswith("https://"))
+
+        f_crit_new = PortFinding(
+            finding_id="F1",
+            scan_id="S1",
+            cloud_provider="INET Cloud",
+            account_or_vdc="vdc-prod",
+            region="TH-BKK-IDC3",
+            resource_name="redis-01",
+            resource_type="INET VM",
+            public_ip="203.154.82.41",
+            port=6379,
+            service="Redis",
+            severity=Severity.CRITICAL,
+            category="Database",
+            status=FindingStatus.OPEN,
+            is_new_drift=True,
+            owner="secops",
+            team="Infra",
+            firewall_ref="edge-01",
+            description="Open Redis",
+            remediation="Close 6379",
+        )
+        f_med_old = f_crit_new.model_copy(
+            update={"finding_id": "F2", "port": 8080, "severity": Severity.MEDIUM, "is_new_drift": False}
+        )
+        f_crit_recent = f_crit_new.model_copy(update={"finding_id": "F3", "port": 3389})
+
+        cfg = AlertConfig(
+            enabled=True,
+            channel_type="slack",
+            webhook_url=good_url,
+            min_severity="HIGH",
+            only_new_drift=True,
+            cooldown_minutes=60,
+        )
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        filtered = filter_alertable_findings(
+            cfg,
+            [f_crit_new, f_med_old, f_crit_recent],
+            recent_alert_keys={"203.154.82.41:3389": now_iso},
+        )
+        self.assertEqual([f.finding_id for f in filtered], ["F1"])
+
+        slack_p = build_alert_payload("slack", "Test", filtered, "S1")
+        teams_p = build_alert_payload("teams", "Test", filtered, "S1")
+        gen_p = build_alert_payload("webhook", "Test", filtered, "S1")
+        self.assertIn("blocks", slack_p)
+        self.assertEqual(teams_p["@type"], "MessageCard")
+        self.assertEqual(gen_p["count"], 1)
 
     def test_scope_guard_blocks_loopback_and_outside_cidr(self) -> None:
         with self.assertRaises(ScopeGuardError):
@@ -137,7 +203,7 @@ class TestCloudPortSentinel(unittest.TestCase):
         self.assertEqual(finding.severity, Severity.CRITICAL)
         self.assertTrue(finding.is_new_drift)
 
-    def test_auth_2fa_rbac_and_scanner_end_to_end(self) -> None:
+    def test_auth_2fa_rbac_enterprise_and_scanner_end_to_end(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -168,11 +234,35 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertIn("CloudPort Sentinel", html)
 
-            # 3. Login as default Admin
+            # 3. Login as default Admin -> Hard Gate blocks /api/overview until password changed
             admin = _make_opener()
             st, login_res = _req(admin, "POST", f"{base}/api/auth/login", {"username": "admin", "password": "Admin@2026!"})
             self.assertEqual(st, 200)
             self.assertEqual(login_res["user"]["role"], "ADMIN")
+            self.assertTrue(login_res["user"]["must_change_password"])
+
+            st_gate, gate_body = _req(admin, "GET", f"{base}/api/overview")
+            self.assertEqual(st_gate, 403)
+            self.assertEqual(gate_body["detail"]["code"], "PASSWORD_CHANGE_REQUIRED")
+
+            # Change default password -> unlocks Hard Gate
+            st_cp, cp_res = _req(admin, "POST", f"{base}/api/auth/change-password", {
+                "current_password": "Admin@2026!",
+                "new_password": "NewAdmin@2026!",
+            })
+            self.assertEqual(st_cp, 200)
+            self.assertFalse(cp_res["user"]["must_change_password"])
+
+            st_ov0, _ = _req(admin, "GET", f"{base}/api/overview")
+            self.assertEqual(st_ov0, 200)
+
+            # Trying to enable global 2FA before Admin has 2FA enabled must be rejected (prevents self-lockout)
+            st_selflock, _ = _req(admin, "PUT", f"{base}/api/security/policy", {
+                "enforce_password_change": True,
+                "enforce_2fa_all": True,
+                "retention_days": 90,
+            })
+            self.assertEqual(st_selflock, 400)
 
             # 4. Enable 2FA for Admin using real TOTP code
             st, setup = _req(admin, "POST", f"{base}/api/auth/2fa/setup")
@@ -187,7 +277,7 @@ class TestCloudPortSentinel(unittest.TestCase):
 
             # 5. Logout and re-login triggers 2fa_required -> verify with next/valid code
             _req(admin, "POST", f"{base}/api/auth/logout")
-            st, step1 = _req(admin, "POST", f"{base}/api/auth/login", {"username": "admin", "password": "Admin@2026!"})
+            st, step1 = _req(admin, "POST", f"{base}/api/auth/login", {"username": "admin", "password": "NewAdmin@2026!"})
             self.assertEqual(st, 200)
             self.assertEqual(step1["status"], "2fa_required")
             mfa_token = step1["mfa_token"]
@@ -200,6 +290,15 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(st_ok, 200)
             self.assertEqual(step2["user"]["username"], "admin")
 
+            # Now Admin can enable global enforce_2fa_all policy
+            st_pol, pol_res = _req(admin, "PUT", f"{base}/api/security/policy", {
+                "enforce_password_change": True,
+                "enforce_2fa_all": True,
+                "retention_days": 90,
+            })
+            self.assertEqual(st_pol, 200)
+            self.assertTrue(pol_res["enforce_2fa_all"])
+
             # 6. Admin creates a Viewer user
             st, viewer_user = _req(admin, "POST", f"{base}/api/users", {
                 "username": "socviewer",
@@ -210,10 +309,29 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(viewer_user["role"], "VIEWER")
 
-            # 7. Login as Viewer -> allowed to READ, forbidden (403) to WRITE
+            # 7. Login as Viewer -> hits PASSWORD_CHANGE_REQUIRED -> then 2FA_REQUIRED -> then allowed READ, forbidden WRITE
             viewer = _make_opener()
             st, _ = _req(viewer, "POST", f"{base}/api/auth/login", {"username": "socviewer", "password": "ViewerPass@2026"})
             self.assertEqual(st, 200)
+
+            st_v1, v1_body = _req(viewer, "GET", f"{base}/api/overview")
+            self.assertEqual(st_v1, 403)
+            self.assertEqual(v1_body["detail"]["code"], "PASSWORD_CHANGE_REQUIRED")
+
+            st_vcp, _ = _req(viewer, "POST", f"{base}/api/auth/change-password", {
+                "current_password": "ViewerPass@2026",
+                "new_password": "ViewerNew@2026!",
+            })
+            self.assertEqual(st_vcp, 200)
+
+            st_v2, v2_body = _req(viewer, "GET", f"{base}/api/overview")
+            self.assertEqual(st_v2, 403)
+            self.assertEqual(v2_body["detail"]["code"], "2FA_REQUIRED")
+
+            st_vsetup, vsetup = _req(viewer, "POST", f"{base}/api/auth/2fa/setup")
+            self.assertEqual(st_vsetup, 200)
+            st_ven, _ = _req(viewer, "POST", f"{base}/api/auth/2fa/enable", {"code": generate_totp_code(vsetup["secret"])})
+            self.assertEqual(st_ven, 200)
 
             st, ov = _req(viewer, "GET", f"{base}/api/overview")
             self.assertEqual(st, 200)
@@ -226,8 +344,31 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(st_forb_target, 403)
             st_forb_scan, _ = _req(viewer, "POST", f"{base}/api/scans/run", {"mode": "demo", "providers": ["INET Cloud"]})
             self.assertEqual(st_forb_scan, 403)
+            st_forb_audit, _ = _req(viewer, "GET", f"{base}/api/audit/logs")
+            self.assertEqual(st_forb_audit, 403)
 
-            # 8. Admin can add Public IP, update scheduler, run live_tcp scan, and delete Viewer
+            # 8. Hard Scope Allowlist blocks out-of-scope IPs and records SCOPE_BLOCKED in Audit Log
+            st_sc, sc_res = _req(admin, "PUT", f"{base}/api/security/scope", {
+                "enforce": True,
+                "allowed_cidrs": ["203.154.82.0/24", "10.200.0.0/16", "127.0.0.1/32"],
+                "blocked_cidrs": ["203.154.82.250/32"],
+            })
+            self.assertEqual(st_sc, 200)
+            self.assertTrue(sc_res["enforce"])
+
+            st_oos, _ = _req(admin, "POST", f"{base}/api/targets", {
+                "public_ip": "8.8.8.8",
+                "cloud_provider": "INET Cloud",
+            })
+            self.assertEqual(st_oos, 400)
+
+            st_blk, _ = _req(admin, "POST", f"{base}/api/targets", {
+                "public_ip": "203.154.82.250",
+                "cloud_provider": "INET Cloud",
+            })
+            self.assertEqual(st_blk, 400)
+
+            # 9. Admin can add in-scope Public IP, update scheduler, alert config, run live_tcp scan, and delete Viewer
             st, added = _req(admin, "POST", f"{base}/api/targets", {
                 "public_ip": "203.154.82.120/30",
                 "cloud_provider": "INET Cloud",
@@ -240,6 +381,28 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(sched["interval_minutes"], 30)
 
+            # Alert config rejects SSRF URL and accepts valid HTTPS webhook
+            st_bad_hook, _ = _req(admin, "PUT", f"{base}/api/alerts/config", {
+                "enabled": True,
+                "channel_type": "slack",
+                "webhook_url": "http://127.0.0.1:9999/steal",
+                "min_severity": "HIGH",
+                "only_new_drift": True,
+                "cooldown_minutes": 60,
+            })
+            self.assertEqual(st_bad_hook, 400)
+
+            st_ok_hook, hook_res = _req(admin, "PUT", f"{base}/api/alerts/config", {
+                "enabled": False,
+                "channel_type": "teams",
+                "webhook_url": "https://example.webhook.office.com/webhookb2/test",
+                "min_severity": "CRITICAL",
+                "only_new_drift": True,
+                "cooldown_minutes": 30,
+            })
+            self.assertEqual(st_ok_hook, 200)
+            self.assertEqual(hook_res["channel_type"], "teams")
+
             st, live = _req(admin, "POST", f"{base}/api/scans/run", {"mode": "live_tcp", "custom_targets": ["127.0.0.1"], "ports": [port]})
             self.assertEqual(st, 200)
             self.assertIn("127.0.0.1", {f["public_ip"] for f in live["findings"]})
@@ -248,7 +411,7 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(del_u["deleted"], viewer_user["user_id"])
 
-            # 9. High-Scale test: Import /18 (16,382 IPs) in one batch, verify fast pagination & overview
+            # 10. High-Scale test: Import /18 (16,382 IPs) in one batch, verify fast pagination & overview
             t0 = time.perf_counter()
             st, big = _req(admin, "POST", f"{base}/api/targets", {
                 "public_ip": "10.200.0.0/18",
@@ -267,13 +430,16 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertEqual(len(pg["items"]), 50)
             self.assertGreaterEqual(pg["total"], 16382)
 
-            # Overview stays fast & returns pre-aggregated stats
+            # Overview stays fast & returns pre-aggregated stats + recent_jobs + enterprise configs
             st, ov_big = _req(admin, "GET", f"{base}/api/overview")
             self.assertEqual(st, 200)
             self.assertGreaterEqual(ov_big["stats"]["total_targets"], 16382)
             self.assertLessEqual(len(ov_big["targets"]), 50)
+            self.assertIn("recent_jobs", ov_big)
+            self.assertIn("scope_policy", ov_big)
+            self.assertIn("security_policy", ov_big)
 
-            # Background async_job scan + status polling
+            # Background async_job scan + status polling + Scan History
             st, bg = _req(admin, "POST", f"{base}/api/scans/run", {
                 "mode": "live_tcp",
                 "custom_targets": ["127.0.0.1"],
@@ -294,6 +460,25 @@ class TestCloudPortSentinel(unittest.TestCase):
                 time.sleep(0.1)
             self.assertIsNotNone(final_job)
             self.assertEqual(final_job["status"], "COMPLETED")
+
+            st_hist, hist = _req(admin, "GET", f"{base}/api/scans/jobs/history?limit=10")
+            self.assertEqual(st_hist, 200)
+            self.assertGreaterEqual(len(hist), 2)
+            self.assertEqual(hist[0]["job_id"], job_id)
+
+            # 11. DB Auto-Retention Cleanup + Immutable Audit Logs & CSV Export
+            st_cln, cln = _req(admin, "POST", f"{base}/api/system/cleanup")
+            self.assertEqual(st_cln, 200)
+            self.assertIn("db_size_kb", cln)
+
+            st_aud, aud = _req(admin, "GET", f"{base}/api/audit/logs?page=1&page_size=50&action=SCOPE_BLOCKED")
+            self.assertEqual(st_aud, 200)
+            self.assertGreaterEqual(aud["total"], 2)
+
+            st_csv, csv_body = _req(admin, "GET", f"{base}/api/audit/export.csv")
+            self.assertEqual(st_csv, 200)
+            self.assertIn("SCOPE_BLOCKED", csv_body)
+            self.assertIn("PASSWORD_CHANGED", csv_body)
 
             # Bearer token auth (without cookies) works cleanly for iPad Safari / API clients
             bearer_req = urllib.request.Request(

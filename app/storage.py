@@ -3,11 +3,15 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from .models import (
+    AlertConfig,
     AllowlistEntry,
+    AuditLogEntry,
     CloudAsset,
     DriftEvent,
     FindingStatus,
@@ -15,6 +19,8 @@ from .models import (
     ScanJobStatus,
     ScanSummary,
     SchedulerConfig,
+    ScopePolicy,
+    SecurityPolicy,
     UserPublic,
     UserRole,
 )
@@ -143,6 +149,23 @@ class Storage:
                     expires_at TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    log_id TEXT PRIMARY KEY,
+                    timestamp TEXT NOT NULL,
+                    actor_username TEXT NOT NULL,
+                    actor_role TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    target TEXT NOT NULL DEFAULT '',
+                    ip_address TEXT NOT NULL DEFAULT '',
+                    outcome TEXT NOT NULL DEFAULT 'SUCCESS',
+                    details TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS alert_history (
+                    dedup_key TEXT PRIMARY KEY,
+                    last_sent_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -178,6 +201,8 @@ class Storage:
                 CREATE INDEX IF NOT EXISTS idx_targets_ip ON targets(public_ip);
                 CREATE INDEX IF NOT EXISTS idx_targets_provider_tier ON targets(cloud_provider, tier);
                 CREATE INDEX IF NOT EXISTS idx_scan_jobs_started ON scan_jobs(started_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp DESC);
+                CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
                 """
             )
 
@@ -677,6 +702,13 @@ class Storage:
             row = conn.execute("SELECT payload_json FROM scan_jobs ORDER BY started_at DESC LIMIT 1").fetchone()
             return ScanJobStatus.model_validate_json(row["payload_json"]) if row else None
 
+    def list_recent_scan_jobs(self, limit: int = 10) -> List[ScanJobStatus]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT payload_json FROM scan_jobs ORDER BY started_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [ScanJobStatus.model_validate_json(r["payload_json"]) for r in rows]
+
     # ---------------- Users & Sessions ----------------
 
     @staticmethod
@@ -812,3 +844,203 @@ class Storage:
     def delete_user_sessions(self, user_id: str) -> None:
         with self._connect() as conn:
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+    # ---------------- Enterprise Policies, Audit Logs, Alerts & Retention ----------------
+
+    def get_scope_policy(self, default_file: Optional[Path] = None) -> ScopePolicy:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM kv_settings WHERE key = 'scope_policy'").fetchone()
+            if row:
+                return ScopePolicy.model_validate_json(row["value_json"])
+        if default_file and default_file.exists():
+            try:
+                return ScopePolicy.model_validate_json(default_file.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        return ScopePolicy()
+
+    def save_scope_policy(self, policy: ScopePolicy) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO kv_settings VALUES ('scope_policy', ?)",
+                (policy.model_dump_json(),),
+            )
+
+    def get_security_policy(self) -> SecurityPolicy:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM kv_settings WHERE key = 'security_policy'").fetchone()
+            if row:
+                return SecurityPolicy.model_validate_json(row["value_json"])
+            return SecurityPolicy()
+
+    def save_security_policy(self, policy: SecurityPolicy) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO kv_settings VALUES ('security_policy', ?)",
+                (policy.model_dump_json(),),
+            )
+
+    def get_alert_config(self) -> AlertConfig:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM kv_settings WHERE key = 'alert_config'").fetchone()
+            if row:
+                return AlertConfig.model_validate_json(row["value_json"])
+            return AlertConfig()
+
+    def save_alert_config(self, cfg: AlertConfig) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO kv_settings VALUES ('alert_config', ?)",
+                (cfg.model_dump_json(),),
+            )
+
+    def get_recent_alert_keys(self) -> Dict[str, str]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT dedup_key, last_sent_at FROM alert_history").fetchall()
+            return {r["dedup_key"]: r["last_sent_at"] for r in rows}
+
+    def mark_alerts_sent(self, keys: Sequence[str]) -> None:
+        if not keys:
+            return
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        with self._connect() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO alert_history (dedup_key, last_sent_at) VALUES (?, ?)",
+                [(k, now_iso) for k in keys],
+            )
+
+    def append_audit_log(
+        self,
+        actor_username: str,
+        actor_role: str,
+        action: str,
+        target: str = "",
+        ip_address: str = "",
+        outcome: str = "SUCCESS",
+        details: str = "",
+    ) -> AuditLogEntry:
+        entry = AuditLogEntry(
+            log_id=f"AUD-{uuid.uuid4().hex[:10].upper()}",
+            timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            actor_username=actor_username,
+            actor_role=actor_role,
+            action=action,
+            target=target[:200],
+            ip_address=ip_address[:64],
+            outcome=outcome,
+            details=details[:400],
+        )
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO audit_logs (
+                    log_id, timestamp, actor_username, actor_role, action, target, ip_address, outcome, details
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry.log_id,
+                    entry.timestamp,
+                    entry.actor_username,
+                    entry.actor_role,
+                    entry.action,
+                    entry.target,
+                    entry.ip_address,
+                    entry.outcome,
+                    entry.details,
+                ),
+            )
+        return entry
+
+    def query_audit_logs_paginated(
+        self,
+        page: int = 1,
+        page_size: int = 50,
+        search: str = "",
+        action: str = "All",
+    ) -> Dict:
+        page = max(1, page)
+        page_size = max(1, min(page_size, 200))
+        with self._connect() as conn:
+            clauses = ["1=1"]
+            params: List = []
+            if action and action != "All":
+                clauses.append("action = ?")
+                params.append(action)
+            if search.strip():
+                like = f"%{search.strip().lower()}%"
+                clauses.append("(LOWER(actor_username) LIKE ? OR LOWER(action) LIKE ? OR LOWER(target) LIKE ? OR LOWER(details) LIKE ?)")
+                params.extend([like, like, like, like])
+            where_sql = " AND ".join(clauses)
+            total = int(conn.execute(f"SELECT COUNT(*) FROM audit_logs WHERE {where_sql}", params).fetchone()[0])
+            offset = (page - 1) * page_size
+            rows = conn.execute(
+                f"SELECT * FROM audit_logs WHERE {where_sql} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+                params + [page_size, offset],
+            ).fetchall()
+            items = [AuditLogEntry(**dict(r)).model_dump() for r in rows]
+            return {
+                "items": items,
+                "total": total,
+                "page": page,
+                "page_size": page_size,
+                "total_pages": max(1, math.ceil(total / page_size)),
+            }
+
+    def list_audit_logs_for_export(self, limit: int = 10000) -> List[AuditLogEntry]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT ?", (limit,)).fetchall()
+            return [AuditLogEntry(**dict(r)) for r in rows]
+
+    def cleanup_old_data(self, retention_days: int = 30) -> Dict:
+        """Purge expired sessions, historical scans/findings/jobs beyond retention_days, and checkpoint WAL."""
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat().replace("+00:00", "Z")
+        cutoff_iso = (now - timedelta(days=max(7, retention_days))).isoformat().replace("+00:00", "Z")
+        audit_cutoff_iso = (now - timedelta(days=max(90, retention_days * 3))).isoformat().replace("+00:00", "Z")
+        alert_cutoff_iso = (now - timedelta(days=7)).isoformat().replace("+00:00", "Z")
+
+        with self._connect() as conn:
+            expired_sessions = conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now_iso,)).rowcount
+
+            latest_row = conn.execute(
+                "SELECT scan_id FROM scans ORDER BY completed_at DESC LIMIT 1"
+            ).fetchone()
+            latest_id = latest_row["scan_id"] if latest_row else ""
+            old_scan_rows = conn.execute(
+                "SELECT scan_id FROM scans WHERE completed_at < ? AND scan_id != ?",
+                (cutoff_iso, latest_id),
+            ).fetchall()
+            old_scan_ids = [r["scan_id"] for r in old_scan_rows]
+
+            deleted_findings = 0
+            deleted_drift = 0
+            for sid in old_scan_ids:
+                deleted_findings += conn.execute("DELETE FROM findings WHERE scan_id = ?", (sid,)).rowcount
+                deleted_drift += conn.execute("DELETE FROM drift_events WHERE scan_id = ?", (sid,)).rowcount
+                conn.execute("DELETE FROM scans WHERE scan_id = ?", (sid,))
+
+            deleted_jobs = conn.execute("DELETE FROM scan_jobs WHERE started_at < ?", (cutoff_iso,)).rowcount
+            deleted_alerts = conn.execute("DELETE FROM alert_history WHERE last_sent_at < ?", (alert_cutoff_iso,)).rowcount
+            deleted_audit = conn.execute("DELETE FROM audit_logs WHERE timestamp < ?", (audit_cutoff_iso,)).rowcount
+            conn.commit()
+
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                conn.execute("PRAGMA optimize;")
+            except sqlite3.OperationalError:
+                pass
+
+        db_size_kb = round(self.db_path.stat().st_size / 1024, 1) if self.db_path.exists() else 0.0
+        return {
+            "retention_days": retention_days,
+            "expired_sessions_removed": expired_sessions,
+            "old_scans_removed": len(old_scan_ids),
+            "old_findings_removed": deleted_findings,
+            "old_drift_removed": deleted_drift,
+            "old_jobs_removed": deleted_jobs,
+            "old_alert_keys_removed": deleted_alerts,
+            "old_audit_logs_removed": deleted_audit,
+            "db_size_kb": db_size_kb,
+            "ran_at": now_iso,
+        }
+

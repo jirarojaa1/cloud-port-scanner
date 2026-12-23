@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# CloudPort Sentinel v3 (High-Scale Edition) — Ubuntu 24.04 LTS Installer / Upgrader
-# Installs: Python 3.12 venv, naabu 2-stage fast scanner + libpcap, LimitNOFILE=65535,
-#           systemd service, Nginx HTTPS (443), and In-App Login + 2FA + RBAC
+# CloudPort Sentinel v3.1 (Enterprise High-Scale Edition) — Ubuntu 24.04 LTS Installer / Upgrader
+# Installs: Python 3.12 venv, naabu 2-stage fast scanner + libpcap, Linux sysctl tuning,
+#           LimitNOFILE=65535, systemd service, Nginx HTTPS (443) + Security Headers + Rate Limit,
+#           In-App Login + 2FA + RBAC + Scope Guard + Webhook Alerts + Audit Log
 # Usage: bash deploy/setup_ubuntu24.sh
 
 APP_DIR="/opt/cloud-port-scanner"
@@ -11,8 +12,8 @@ SERVICE_NAME="cloudport-sentinel"
 RUN_USER="${SUDO_USER:-root}"
 
 echo "================================================================"
-echo " CloudPort Sentinel v3 — High-Scale Ubuntu 24.04 Installer"
-echo " (10,000+ IPs · 2-Stage naabu · SQLite WAL · Login + 2FA + RBAC)"
+echo " CloudPort Sentinel v3.1 — Enterprise Ubuntu 24.04 Installer"
+echo " (10,000+ IPs · 2-Stage naabu · sysctl · 2FA/Scope/Alerts/Audit)"
 echo "================================================================"
 
 echo "[1/7] Installing system packages (Python 3.12, Nginx, OpenSSL, libpcap)..."
@@ -72,10 +73,16 @@ fi
 "${APP_DIR}/.venv/bin/pip" install -r "${APP_DIR}/requirements.txt" -q
 chown -R "${RUN_USER}:${RUN_USER}" "${APP_DIR}"
 
-echo "[6/7] Configuring systemd service (${SERVICE_NAME}) with LimitNOFILE=65535..."
+echo "[6/7] Applying Linux kernel TCP/Conntrack tuning & configuring systemd (${SERVICE_NAME})..."
+if [ -f "${APP_DIR}/deploy/99-cloudport-sentinel.conf" ]; then
+  cp "${APP_DIR}/deploy/99-cloudport-sentinel.conf" /etc/sysctl.d/99-cloudport-sentinel.conf
+  sysctl --system >/dev/null 2>&1 || true
+  echo "OK: Applied /etc/sysctl.d/99-cloudport-sentinel.conf"
+fi
+
 cat >/etc/systemd/system/${SERVICE_NAME}.service <<EOF
 [Unit]
-Description=CloudPort Sentinel v3 - High-Scale Public Cloud Port & Exposure Monitor
+Description=CloudPort Sentinel v3.1 - Enterprise High-Scale Public Cloud Port Monitor
 After=network-online.target
 Wants=network-online.target
 
@@ -98,7 +105,7 @@ systemctl daemon-reload
 systemctl enable --now "${SERVICE_NAME}"
 systemctl restart "${SERVICE_NAME}"
 
-echo "[7/7] Configuring Nginx HTTPS (port 443)..."
+echo "[7/7] Configuring Nginx HTTPS (port 443) with Security Headers & Login Rate Limit..."
 mkdir -p /etc/nginx/ssl
 if [ ! -f /etc/nginx/ssl/sentinel.crt ]; then
   openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
@@ -108,13 +115,32 @@ if [ ! -f /etc/nginx/ssl/sentinel.crt ]; then
 fi
 
 cat >/etc/nginx/sites-available/cloudport-sentinel <<'EOF'
+limit_req_zone $binary_remote_addr zone=sentinel_auth:10m rate=10r/m;
+
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
     ssl_certificate /etc/nginx/ssl/sentinel.crt;
     ssl_certificate_key /etc/nginx/ssl/sentinel.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
 
     client_max_body_size 25M;
+    server_tokens off;
+
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    location /api/auth/login {
+        limit_req zone=sentinel_auth burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:8000;
@@ -142,16 +168,17 @@ for _ in 1 2 3 4 5 6; do
   sleep 1
 done
 
-systemctl is-active --quiet "${SERVICE_NAME}" && echo "OK: ${SERVICE_NAME} is RUNNING (LimitNOFILE=65535)"
+systemctl is-active --quiet "${SERVICE_NAME}" && echo "OK: ${SERVICE_NAME} is RUNNING (LimitNOFILE=65535 + sysctl tuned)"
 if [ "${HEALTH_OK}" -eq 1 ]; then
-  echo "OK: API health check PASSED (v3.0.0)"
+  echo "OK: API health check PASSED (v3.1.0)"
 else
   echo "WARNING: API health check did not respond yet. Check: journalctl -u ${SERVICE_NAME} -n 30"
 fi
 
 echo ""
 echo "================================================================"
-echo " CloudPort Sentinel v3 (High-Scale) is READY!"
+echo " CloudPort Sentinel v3.1 (Enterprise High-Scale) is READY!"
 echo " Open: https://<YOUR_PUBLIC_IP>"
 echo " Default Admin Login (first run): admin / Admin@2026!"
+echo " (Hard Gate will prompt you to set a new password on first login)"
 echo "================================================================"
