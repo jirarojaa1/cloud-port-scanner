@@ -1,0 +1,8 @@
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.7.0
+# Optional cloud SDKs when connecting live accounts:
+# boto3>=1.35.0
+# google-cloud-compute>=1.19.0
+# azure-mgmt-network>=26.0.0
+# requests>=2.32.0  # for INET Cloud VMware Cloud Director / OpenStack REST API

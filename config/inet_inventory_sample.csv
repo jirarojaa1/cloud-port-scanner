@@ -1,0 +1,4 @@
+asset_id,vdc,region,resource_name,resource_type,public_ip,private_ip,owner,team,edge_gateway,source_cidr,changed_by,changed_at
+inet-vapp-erp-01,vdc-prod-erp,TH-BKK-IDC3,erp-redis-cache-01,INET Cloud VM (vApp),203.154.82.41,10.20.4.18,somchai.k@company.co.th,ERP Platform,edge-gw-bkk-prod-01 (DNAT-14),0.0.0.0/0,somchai.k@company.co.th,2026-12-22 08:14 ICT
+inet-vapp-acc-02,vdc-prod-finance,TH-BKK-IDC3,win-accounting-jump02,INET Cloud Windows VM,203.154.82.77,10.20.9.22,nattapong.p@company.co.th,Finance IT,edge-gw-bkk-fin (FW-RDP-TEMP),0.0.0.0/0,vendor-support01@partner.co.th,2026-12-22 06:42 ICT
+inet-vapp-bi-03,vdc-staging-bi,TH-KKN-IDC,bi-mariadb-replica,INET Cloud Linux VM,203.154.119.33,10.45.2.10,pimchanok.s@company.co.th,Data & BI,edge-gw-kkn-stg (NAT-DB-02),0.0.0.0/0,pimchanok.s@company.co.th,2026-12-21 19:05 ICT

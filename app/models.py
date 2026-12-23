@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class Severity(str, Enum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
+class FindingStatus(str, Enum):
+    OPEN = "OPEN"
+    ALLOWLISTED = "ALLOWLISTED"
+    RESOLVED = "RESOLVED"
+
+
+class CloudProvider(str, Enum):
+    INET_CLOUD = "INET Cloud"
+    AWS = "AWS"
+    GCP = "GCP"
+    AZURE = "Azure"
+    CUSTOM = "Custom"
+
+
+class CloudAsset(BaseModel):
+    asset_id: str
+    cloud_provider: CloudProvider
+    account_or_vdc: str
+    region: str
+    resource_name: str
+    resource_type: str
+    public_ip: str
+    private_ip: Optional[str] = None
+    owner: str
+    team: str
+    firewall_ref: str
+    exposed_rule_cidr: str = "0.0.0.0/0"
+    changed_by: Optional[str] = None
+    changed_at: Optional[str] = None
+    tags: Dict[str, str] = Field(default_factory=dict)
+
+
+class RiskRule(BaseModel):
+    port: int
+    protocol: str = "tcp"
+    service: str
+    severity: Severity
+    category: str
+    description: str
+    remediation: str
+
+
+class AllowlistEntry(BaseModel):
+    id: str
+    ip: str
+    port: int
+    cloud_provider: str = "All"
+    reason: str
+    approved_by: str
+    expires_at: str
+
+
+class PortScanResult(BaseModel):
+    ip: str
+    port: int
+    protocol: str = "tcp"
+    is_open: bool
+    latency_ms: float = 0.0
+    banner: str = ""
+    detected_service: str = ""
+
+
+class PortFinding(BaseModel):
+    finding_id: str
+    scan_id: str
+    cloud_provider: str
+    account_or_vdc: str
+    region: str
+    resource_name: str
+    resource_type: str
+    public_ip: str
+    port: int
+    protocol: str = "tcp"
+    service: str
+    banner: str = ""
+    severity: Severity
+    category: str
+    status: FindingStatus = FindingStatus.OPEN
+    is_new_drift: bool = False
+    owner: str
+    team: str
+    firewall_ref: str
+    exposed_rule_cidr: str = "0.0.0.0/0"
+    changed_by: str = "Unknown"
+    changed_at: str = ""
+    description: str
+    remediation: str
+    remediation_cli: str = ""
+    detected_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
+
+
+class DriftEvent(BaseModel):
+    event_id: str
+    scan_id: str
+    event_type: str  # PORT_OPENED, PORT_CLOSED, STATUS_CHANGED
+    cloud_provider: str
+    resource_name: str
+    public_ip: str
+    port: int
+    service: str
+    severity: Severity
+    actor: str
+    owner: str
+    summary: str
+    timestamp: str
+
+
+class ScanRequest(BaseModel):
+    providers: List[str] = Field(default_factory=lambda: ["INET Cloud", "AWS", "GCP", "Azure"])
+    custom_targets: List[str] = Field(default_factory=list)
+    ports: Optional[List[int]] = None
+    mode: str = "demo"  # "demo" or "live_tcp"
+    rate_limit_concurrency: int = 50
+    timeout_sec: float = 1.5
+
+
+class ScanSummary(BaseModel):
+    scan_id: str
+    started_at: str
+    completed_at: str
+    mode: str
+    providers: List[str]
+    assets_scanned: int
+    open_findings: int
+    critical_count: int
+    high_count: int
+    medium_count: int
+    low_count: int
+    new_drift_count: int
+    exposure_score: int
+
+
+class CreateTargetRequest(BaseModel):
+    public_ip: str
+    cloud_provider: CloudProvider = CloudProvider.INET_CLOUD
+    account_or_vdc: str = "vdc-default"
+    region: str = "TH-BKK-IDC3"
+    resource_name: str = ""
+    resource_type: str = "Public Endpoint"
+    owner: str = "unassigned@company.co.th"
+    team: str = "Infra Ops"
+    firewall_ref: str = "edge-gw-default"
+
+
+class BulkTargetsRequest(BaseModel):
+    lines: str
+    default_provider: CloudProvider = CloudProvider.INET_CLOUD
+    default_owner: str = "unassigned@company.co.th"
+    default_team: str = "Infra Ops"
+    default_region: str = "TH-BKK-IDC3"
+
+
+class SchedulerConfig(BaseModel):
+    enabled: bool = True
+    interval_minutes: int = Field(default=60, ge=5, le=1440)
+    mode: str = "live_tcp"  # "live_tcp" or "demo"
+    last_run_at: Optional[str] = None
+    next_run_at: Optional[str] = None
+
+

@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "id": "allow-001",
+      "ip": "203.154.82.14",
+      "port": 443,
+      "cloud_provider": "INET Cloud",
+      "reason": "Public Corporate Portal HTTPS Gateway (Behind WAF)",
+      "approved_by": "secops-lead@company.co.th",
+      "expires_at": "2027-06-30"
+    },
+    {
+      "id": "allow-002",
+      "ip": "54.179.44.210",
+      "port": 443,
+      "cloud_provider": "AWS",
+      "reason": "Production E-Commerce ALB",
+      "approved_by": "cloud-arch@company.co.th",
+      "expires_at": "2027-12-31"
+    }
+  ]
+}

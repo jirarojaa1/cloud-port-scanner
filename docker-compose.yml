@@ -1,0 +1,13 @@
+services:
+  cloudport-sentinel:
+    build: .
+    container_name: cloudport-sentinel
+    restart: unless-stopped
+    # Bind to localhost only; expose via Nginx/Caddy HTTPS + VPN or IP allowlist
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./config:/app/config
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Bangkok

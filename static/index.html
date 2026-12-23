@@ -1,0 +1,1632 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudPort Sentinel — Public Cloud Port &amp; Exposure Monitor</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #0f1419;
+      --card: #161d26;
+      --border: #263241;
+      --foreground: #e6edf3;
+      --muted-foreground: #8b9bb0;
+      --code-foreground: #7dd3fc;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --link: #60a5fa;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --chart-1: #0ea5e9;
+      --chart-2: #3b82f6;
+      --chart-3: #eab308;
+      --chart-4: #14b8a6;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f8fafc;
+        --card: #ffffff;
+        --border: #e2e8f0;
+        --foreground: #0f172a;
+        --muted-foreground: #475569;
+        --code-foreground: #0369a1;
+        --primary: #1d4ed8;
+        --primary-foreground: #ffffff;
+        --link: #2563eb;
+        --success: #16a34a;
+        --warning: #d97706;
+        --error: #dc2626;
+        --chart-1: #0284c7;
+        --chart-2: #2563eb;
+        --chart-3: #ca8a04;
+        --chart-4: #0d9488;
+      }
+    }
+    * { box-sizing: border-box; }
+    .tab-btn[aria-selected="true"] {
+      color: var(--foreground);
+      border-bottom-color: var(--primary);
+      font-weight: 600;
+    }
+    .tab-btn[aria-selected="false"] {
+      color: var(--muted-foreground);
+      border-bottom-color: transparent;
+    }
+    .sev-CRITICAL {
+      background: color-mix(in srgb, var(--error) 16%, transparent);
+      color: var(--error);
+      border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+    }
+    .sev-HIGH {
+      background: color-mix(in srgb, var(--warning) 18%, transparent);
+      color: var(--warning);
+      border: 1px solid color-mix(in srgb, var(--warning) 38%, transparent);
+    }
+    .sev-MEDIUM {
+      background: color-mix(in srgb, var(--chart-3) 16%, transparent);
+      color: var(--chart-3);
+      border: 1px solid color-mix(in srgb, var(--chart-3) 35%, transparent);
+    }
+    .sev-LOW {
+      background: color-mix(in srgb, var(--success) 15%, transparent);
+      color: var(--success);
+      border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+    }
+    .provider-inet {
+      background: color-mix(in srgb, var(--chart-1) 15%, transparent);
+      color: var(--chart-1);
+    }
+    .provider-aws {
+      background: color-mix(in srgb, var(--warning) 15%, transparent);
+      color: var(--warning);
+    }
+    .provider-gcp {
+      background: color-mix(in srgb, var(--chart-2) 15%, transparent);
+      color: var(--chart-2);
+    }
+    .provider-azure {
+      background: color-mix(in srgb, var(--chart-4) 15%, transparent);
+      color: var(--chart-4);
+    }
+    .provider-custom {
+      background: color-mix(in srgb, var(--muted-foreground) 15%, transparent);
+      color: var(--muted-foreground);
+    }
+    .status-OPEN { color: var(--error); }
+    .status-ALLOWLISTED { color: var(--chart-2); }
+    .status-RESOLVED { color: var(--success); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 min-w-0">
+
+    <!-- Top Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <circle cx="12" cy="11" r="2.5"></circle>
+            </svg>
+          </div>
+          <h1 class="text-lg sm:text-xl font-semibold tracking-tight truncate">CloudPort Sentinel</h1>
+          <span id="last-scan-chip" class="text-xs px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] font-mono">
+            Scan: SCAN-SEED-001
+          </span>
+          <button id="polling-status-chip" type="button" class="text-xs px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--border)] text-[var(--success)] font-medium hover:border-[var(--primary)] cursor-pointer">
+            ● Auto-Scan: ทุก 60 นาที
+          </button>
+        </div>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-1">
+          ระบบตรวจสอบพอร์ตและบริการเสี่ยงบน Public Cloud (INET Cloud · AWS · GCP · Azure) — เพิ่ม Public IP เองได้และตั้งรอบ Polling Scan อัตโนมัติ
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0 flex-wrap">
+        <button id="btn-quick-add-ip" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition flex items-center gap-1.5 cursor-pointer">
+          + เพิ่ม Public IP
+        </button>
+        <button id="btn-export-csv" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-85 transition flex items-center gap-1.5 cursor-pointer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export CSV
+        </button>
+        <button id="btn-open-scan" type="button" class="text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition flex items-center gap-1.5 cursor-pointer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          เริ่มสแกนใหม่
+        </button>
+      </div>
+    </header>
+
+    <!-- Live Scan Progress Banner -->
+    <div id="scan-banner" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2">
+      <div class="flex items-center justify-between gap-3 text-xs">
+        <span id="scan-status-text" class="font-medium text-[var(--foreground)]">กำลังดึง Inventory จาก Cloud API...</span>
+        <span id="scan-pct" class="font-mono text-[var(--muted-foreground)] tabular-nums">0%</span>
+      </div>
+      <div class="w-full h-2 rounded-full bg-[var(--background)] overflow-hidden border border-[var(--border)]">
+        <div id="scan-bar" class="h-full bg-[var(--primary)] transition-all duration-300" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="สรุปภาพรวมความเสี่ยง">
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>พอร์ตเสี่ยงสูง (Critical / High)</span>
+          <span class="w-2 h-2 rounded-full bg-[var(--error)]"></span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-crit-high" class="text-2xl sm:text-3xl font-semibold tabular-nums">0</span>
+          <span id="kpi-crit-sub" class="text-xs text-[var(--error)] font-medium">0 Critical</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">ต้องปิดหรือจำกัด Source IP ด่วน</p>
+      </div>
+
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>พอร์ตเปิดใหม่ (New Drift)</span>
+          <span class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-drift" class="text-2xl sm:text-3xl font-semibold tabular-nums">0</span>
+          <span class="text-xs text-[var(--warning)] font-medium">เทียบ Baseline ล่าสุด</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">ตรวจจับการแก้ Firewall / DNAT ใหม่</p>
+      </div>
+
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>Public IPs ที่ติดตาม</span>
+          <span class="w-2 h-2 rounded-full bg-[var(--chart-1)]"></span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-assets" class="text-2xl sm:text-3xl font-semibold tabular-nums">0</span>
+          <span id="kpi-providers-sub" class="text-xs text-[var(--muted-foreground)]">4 Clouds</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">เพิ่ม IP / CIDR เองได้ตลอดเวลา</p>
+      </div>
+
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
+        <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span>Cloud Exposure Score</span>
+          <span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-score" class="text-2xl sm:text-3xl font-semibold tabular-nums">0</span>
+          <span class="text-xs text-[var(--muted-foreground)]">/ 100</span>
+        </div>
+        <p id="kpi-score-label" class="text-xs text-[var(--muted-foreground)] mt-1">คะแนนยิ่งสูง ความเสี่ยงยิ่งต่ำ</p>
+      </div>
+    </section>
+
+    <!-- Primary Tabs -->
+    <nav class="flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto whitespace-nowrap no-scrollbar" role="tablist">
+      <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="true" data-tab="exposures">
+        พอร์ตที่เปิดเสี่ยง (<span id="tab-count-exposures">0</span>)
+      </button>
+      <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="targets">
+        จัดการ Public IP &amp; ตั้งเวลาสแกน (<span id="tab-count-targets">0</span>)
+      </button>
+      <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="drift">
+        ประวัติ Drift (<span id="tab-count-drift">0</span>)
+      </button>
+      <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="policy">
+        กติกาความเสี่ยง &amp; Allowlist
+      </button>
+      <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="collectors">
+        เชื่อมต่อ Cloud (INET / Multi-Cloud)
+      </button>
+    </nav>
+
+    <!-- TAB 1: EXPOSURES -->
+    <div id="panel-exposures" class="space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold">สัดส่วนพอร์ตเสี่ยงแยกตาม Cloud Provider</h2>
+            <span class="text-xs text-[var(--muted-foreground)]">เฉพาะสถานะ Open</span>
+          </div>
+          <div id="chart-providers" class="space-y-3"></div>
+        </div>
+
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold">บริการที่มีความเสี่ยงที่พบมากที่สุด</h2>
+            <span class="text-xs text-[var(--muted-foreground)]">คลิกเพื่อกรอง</span>
+          </div>
+          <div id="chart-services" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3 sm:p-4 space-y-3">
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1 min-w-0">
+            <svg class="w-4 h-4 text-[var(--muted-foreground)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="search-input" type="text" placeholder="ค้นหา IP, พอร์ต, ชื่อเครื่อง, ผู้รับผิดชอบ, Firewall / Edge Gateway..." class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
+          </div>
+          <button id="btn-toggle-filters" type="button" class="sm:hidden text-xs px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] shrink-0 cursor-pointer">
+            ตัวกรอง
+          </button>
+        </div>
+
+        <div id="filter-controls" class="hidden sm:flex flex-wrap items-center gap-2 pt-1">
+          <select id="filter-provider" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="All">Cloud: ทั้งหมด</option>
+            <option value="INET Cloud">INET Cloud</option>
+            <option value="AWS">AWS</option>
+            <option value="GCP">GCP</option>
+            <option value="Azure">Azure</option>
+            <option value="Custom">Custom</option>
+          </select>
+
+          <select id="filter-severity" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="All">ความเสี่ยง: ทั้งหมด</option>
+            <option value="CRITICAL">Critical</option>
+            <option value="HIGH">High</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="LOW">Low</option>
+          </select>
+
+          <select id="filter-status" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="OPEN">สถานะ: Open (ยังไม่แก้ไข)</option>
+            <option value="All">สถานะ: ทั้งหมด</option>
+            <option value="ALLOWLISTED">Allowlisted</option>
+            <option value="RESOLVED">Resolved (ปิดแล้ว)</option>
+          </select>
+
+          <label class="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] px-2 py-1 cursor-pointer">
+            <input id="filter-drift-only" type="checkbox" class="accent-[var(--primary)]" />
+            เฉพาะพอร์ตเปิดใหม่ (Drift)
+          </label>
+
+          <button id="btn-reset-filters" type="button" class="ml-auto text-xs text-[var(--link)] hover:underline cursor-pointer">
+            ล้างตัวกรอง
+          </button>
+        </div>
+      </div>
+
+      <!-- Findings Table -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="hidden md:block overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+                <th class="py-3 px-4 font-medium">ระดับความเสี่ยง</th>
+                <th class="py-3 px-4 font-medium">Cloud / Region</th>
+                <th class="py-3 px-4 font-medium">Endpoint &amp; Resource</th>
+                <th class="py-3 px-4 font-medium">Service / Banner</th>
+                <th class="py-3 px-4 font-medium">ผู้รับผิดชอบ &amp; ผู้เปิดกฎ</th>
+                <th class="py-3 px-4 font-medium">สถานะ</th>
+                <th class="py-3 px-4 font-medium text-right">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="findings-tbody" class="divide-y divide-[var(--border)] text-xs"></tbody>
+          </table>
+        </div>
+        <div id="findings-mobile" class="md:hidden divide-y divide-[var(--border)]"></div>
+        <div id="findings-empty" class="hidden p-8 text-center text-xs sm:text-sm text-[var(--muted-foreground)]">
+          ไม่พบรายการที่ตรงกับเงื่อนไขการกรอง
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: PUBLIC IP TARGETS & AUTO-SCAN POLLING SCHEDULER -->
+    <div id="panel-targets" class="hidden space-y-4">
+      <!-- Auto-Scan Polling Scheduler Card -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold">ตั้งเวลา Polling Scan อัตโนมัติ (Auto-Scan Scheduler)</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              ระบบรัน Background Polling ในตัว (ไม่ต้องตั้ง cron แยก) เพื่อสแกน Public IP ทั้งหมดและตรวจจับพอร์ตเปิดใหม่ (Drift) ตามรอบเวลาที่กำหนด
+            </p>
+          </div>
+          <span id="sched-next-run" class="text-xs font-mono text-[var(--muted-foreground)]">รอบถัดไป: อีก 60 นาที</span>
+        </div>
+
+        <form id="form-scheduler" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end text-xs pt-1">
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+            <input id="sched-enabled" type="checkbox" checked class="accent-[var(--primary)]" />
+            <span class="font-medium">เปิดใช้งาน Auto-Scan</span>
+          </label>
+
+          <div>
+            <label for="sched-interval" class="block text-[var(--muted-foreground)] mb-1">ความถี่ (Polling Interval)</label>
+            <select id="sched-interval" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="15">ทุก 15 นาที (ตรวจจับเร็ว — เฉพาะพอร์ตเสี่ยง)</option>
+              <option value="30">ทุก 30 นาที</option>
+              <option value="60" selected>ทุก 60 นาที (แนะนำสำหรับ Production)</option>
+              <option value="120">ทุก 2 ชั่วโมง (120 นาที)</option>
+              <option value="240">ทุก 4 ชั่วโมง (240 นาที)</option>
+              <option value="1440">วันละ 1 ครั้ง (1,440 นาที)</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="sched-mode" class="block text-[var(--muted-foreground)] mb-1">โหมดการสแกน</label>
+            <select id="sched-mode" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="live_tcp">Live TCP + Banner Scan (สแกนจริง)</option>
+              <option value="demo">Demo Dataset Mode (ทดสอบ UI)</option>
+            </select>
+          </div>
+
+          <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
+            บันทึกรอบเวลา
+          </button>
+        </form>
+      </div>
+
+      <!-- Add Public IP Forms -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Single Public IP / CIDR Form -->
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div>
+            <h2 class="text-sm font-semibold">+ เพิ่ม Public IP หรือ CIDR เอง</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">รองรับทั้ง IP เดี่ยว (เช่น <code>203.154.82.55</code>) และช่วง CIDR สูงสุด <code>/24</code> (เช่น <code>203.154.82.40/29</code>)</p>
+          </div>
+          <form id="form-add-target" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div class="sm:col-span-2">
+              <label for="t-ip" class="block text-[var(--muted-foreground)] mb-1">Public IP / CIDR *</label>
+              <input id="t-ip" type="text" required placeholder="เช่น 203.154.82.55 หรือ 203.154.82.40/29" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono" />
+            </div>
+            <div>
+              <label for="t-provider" class="block text-[var(--muted-foreground)] mb-1">Cloud Provider</label>
+              <select id="t-provider" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+                <option value="INET Cloud">INET Cloud</option>
+                <option value="AWS">AWS</option>
+                <option value="GCP">GCP</option>
+                <option value="Azure">Azure</option>
+                <option value="Custom">Custom / On-Prem</option>
+              </select>
+            </div>
+            <div>
+              <label for="t-name" class="block text-[var(--muted-foreground)] mb-1">ชื่อเครื่อง / Resource Name</label>
+              <input id="t-name" type="text" placeholder="เช่น erp-api-gw-02" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <label for="t-vdc" class="block text-[var(--muted-foreground)] mb-1">VDC / Account / Project</label>
+              <input id="t-vdc" type="text" value="vdc-prod-inet" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <label for="t-region" class="block text-[var(--muted-foreground)] mb-1">Region / IDC</label>
+              <input id="t-region" type="text" value="TH-BKK-IDC3" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <label for="t-owner" class="block text-[var(--muted-foreground)] mb-1">ผู้รับผิดชอบ (Owner Email)</label>
+              <input id="t-owner" type="text" placeholder="owner@company.co.th" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <label for="t-fw" class="block text-[var(--muted-foreground)] mb-1">Edge Gateway / Security Group</label>
+              <input id="t-fw" type="text" placeholder="เช่น edge-gw-bkk-01" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono" />
+            </div>
+            <div class="sm:col-span-2 pt-1">
+              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
+                เพิ่ม Public IP เข้าระบบติดตาม
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Bulk Paste Form -->
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <div>
+              <h2 class="text-sm font-semibold">นำเข้าหลาย IP พร้อมกัน (Bulk Paste / CSV)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">วางทีละบรรทัด รูปแบบ <code>IP</code> หรือ <code>IP,ชื่อเครื่อง,Owner,Provider</code></p>
+            </div>
+            <form id="form-bulk-targets" class="space-y-2.5 text-xs">
+              <textarea id="bulk-lines" rows="6" placeholder="203.154.82.61,inet-web-01,somchai@company.co.th,INET Cloud&#10;203.154.82.62,inet-db-backup,pimchanok@company.co.th,INET Cloud&#10;43.208.114.99,aws-bastion,kittipong@company.co.th,AWS" class="w-full p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs"></textarea>
+              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-medium hover:border-[var(--primary)] cursor-pointer">
+                นำเข้า Public IP ทั้งหมด
+              </button>
+            </form>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] rounded-lg bg-[var(--background)] border border-[var(--border)] p-2.5">
+            แนะนำ: หลังเพิ่ม IP แล้ว ระบบจะรวม IP เหล่านี้เข้าสู่รอบ Auto-Scan โดยอัตโนมัติ หรือกด <strong>"สแกนทันที"</strong> ที่ตารางด้านล่างได้ทันที
+          </div>
+        </div>
+      </div>
+
+      <!-- Managed Public IPs Table -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="p-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold">รายการ Public IP ที่กำลังติดตามทั้งหมด</h3>
+          <span id="targets-total-label" class="text-xs text-[var(--muted-foreground)] font-mono">0 IPs</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2.5 px-4 font-medium">Public IP</th>
+                <th class="py-2.5 px-4 font-medium">Cloud / Region</th>
+                <th class="py-2.5 px-4 font-medium">Resource / VDC</th>
+                <th class="py-2.5 px-4 font-medium">Owner / Team</th>
+                <th class="py-2.5 px-4 font-medium">Firewall / Edge GW</th>
+                <th class="py-2.5 px-4 font-medium text-right">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="targets-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: DRIFT & AUDIT LOG -->
+    <div id="panel-drift" class="hidden space-y-4">
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-[var(--border)]">
+          <div>
+            <h2 class="text-sm font-semibold">Exposure Drift &amp; Firewall Change Timeline</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">เปรียบเทียบผลสแกนแต่ละรอบร่วมกับบันทึกการเปลี่ยนแปลง (INET Portal / CloudTrail / GCP Audit / Azure Activity)</p>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)] font-mono">Alert Webhook: Slack / MS Teams Ready</span>
+        </div>
+        <div id="drift-list" class="divide-y divide-[var(--border)] mt-2"></div>
+      </div>
+    </div>
+
+    <!-- TAB 4: RISK POLICY & ALLOWLIST -->
+    <div id="panel-policy" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Risk Policy Rules (กติกาประเมินพอร์ตเสี่ยง)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">ใช้จัดระดับความเสี่ยงอัตโนมัติเมื่อสแกนพบพอร์ตเปิดสู่ 0.0.0.0/0</p>
+            </div>
+            <button id="btn-toggle-add-rule" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+              + เพิ่มกติกาพอร์ต
+            </button>
+          </div>
+
+          <form id="form-add-rule" class="hidden p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+            <input id="rule-port" type="number" min="1" max="65535" required placeholder="Port (เช่น 5601)" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
+            <input id="rule-service" type="text" required placeholder="Service (เช่น Kibana)" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
+            <select id="rule-severity" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+            </select>
+            <button type="submit" class="px-3 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึกกติกา</button>
+          </form>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <th class="py-2 pr-3 font-medium">Port</th>
+                  <th class="py-2 pr-3 font-medium">Service</th>
+                  <th class="py-2 pr-3 font-medium">Severity</th>
+                  <th class="py-2 pr-3 font-medium">หมวดหมู่</th>
+                  <th class="py-2 font-medium">คำอธิบายความเสี่ยง</th>
+                </tr>
+              </thead>
+              <tbody id="rules-tbody" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div>
+            <h2 class="text-sm font-semibold">Allowlist / Exceptions</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">IP:Port ที่ผ่านการอนุมัติให้เปิดออก Public พร้อมวันหมดอายุ</p>
+          </div>
+          <div id="allowlist-cards" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: CLOUD COLLECTORS -->
+    <div id="panel-collectors" class="hidden space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded provider-inet">INET Cloud</span>
+                <span class="text-xs text-[var(--success)] font-medium">● Connected (Hybrid)</span>
+              </div>
+              <h3 class="text-sm font-semibold mt-1.5">Internet Thailand Public / Enterprise Cloud</h3>
+            </div>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">TH-BKK-IDC3 · TH-KKN-IDC</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            รองรับการดึง Public IP, NAT/DNAT และ Edge Gateway Firewall Rules ได้ 3 วิธี:
+            (1) เพิ่ม Public IP / CIDR ผ่านหน้า Dashboard, (2) นำเข้าไฟล์ CSV Export จาก INET Portal, หรือ (3) เชื่อม VMware Cloud Director (VCD) / NSX-T API
+          </p>
+          <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-2.5 text-xs font-mono text-[var(--muted-foreground)] space-y-1">
+            <div>VDCs: vdc-prod-erp, vdc-prod-finance, vdc-staging-bi, vdc-prod-dmz</div>
+            <div>Collector: app/collectors/inet_cloud.py</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded provider-aws">AWS</span>
+                <span class="text-xs text-[var(--success)] font-medium">● Read-Only IAM</span>
+              </div>
+              <h3 class="text-sm font-semibold mt-1.5">Amazon Web Services (Thailand &amp; Singapore)</h3>
+            </div>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">ap-southeast-7 · ap-southeast-1</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            ดึง EC2 Public IPs, ALB/NLB, RDS PubliclyAccessible และ Security Groups ที่เปิด <code>0.0.0.0/0</code> พร้อมผูกชื่อผู้แก้กฎจาก AWS CloudTrail
+          </p>
+          <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-2.5 text-xs font-mono text-[var(--muted-foreground)] space-y-1">
+            <div>Role: SecurityAudit (Read-Only)</div>
+            <div>Collector: app/collectors/hyperscalers.py :: AWSCollector</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded provider-gcp">GCP</span>
+                <span class="text-xs text-[var(--success)] font-medium">● Compute Viewer</span>
+              </div>
+              <h3 class="text-sm font-semibold mt-1.5">Google Cloud Platform</h3>
+            </div>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">asia-southeast1</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            ดึง Compute Engine External NAT IPs, Cloud Load Balancing และ VPC Firewall Rules พร้อมดึง Actor จาก Cloud Audit Logs
+          </p>
+          <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-2.5 text-xs font-mono text-[var(--muted-foreground)] space-y-1">
+            <div>Role: roles/compute.viewer + roles/logging.viewer</div>
+            <div>Collector: app/collectors/hyperscalers.py :: GCPCollector</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded provider-azure">Azure</span>
+                <span class="text-xs text-[var(--success)] font-medium">● Reader Role</span>
+              </div>
+              <h3 class="text-sm font-semibold mt-1.5">Microsoft Azure</h3>
+            </div>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">southeastasia</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            ดึง Public IP Addresses, Load Balancers และ Network Security Group (NSG) Inbound Rules ร่วมกับ Azure Activity Log
+          </p>
+          <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-2.5 text-xs font-mono text-[var(--muted-foreground)] space-y-1">
+            <div>Role: Reader (Subscription Scope)</div>
+            <div>Collector: app/collectors/hyperscalers.py :: AzureCollector</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Slide-Over Drawer -->
+  <div id="detail-overlay" class="hidden fixed inset-0 z-50 bg-black/50 flex justify-end">
+    <div class="w-full max-w-lg bg-[var(--card)] border-l border-[var(--border)] h-full overflow-y-auto p-5 space-y-5">
+      <div class="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="d-severity" class="text-xs font-semibold px-2 py-0.5 rounded">CRITICAL</span>
+            <span id="d-provider" class="text-xs font-medium px-2 py-0.5 rounded">INET Cloud</span>
+            <span id="d-drift" class="hidden text-xs font-medium px-2 py-0.5 rounded sev-HIGH">NEW DRIFT</span>
+          </div>
+          <h2 id="d-title" class="text-base font-semibold mt-2 break-all"></h2>
+          <p id="d-subtitle" class="text-xs text-[var(--muted-foreground)] mt-0.5"></p>
+        </div>
+        <button id="btn-close-detail" type="button" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer shrink-0">
+          ปิด ✕
+        </button>
+      </div>
+
+      <div class="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
+        <div class="font-semibold text-[var(--foreground)]">ข้อมูลผู้รับผิดชอบและต้นตอการเปิดพอร์ต (Attribution)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div><span class="text-[var(--muted-foreground)]">Owner:</span> <span id="d-owner" class="font-medium break-all"></span></div>
+          <div><span class="text-[var(--muted-foreground)]">Team:</span> <span id="d-team" class="font-medium"></span></div>
+          <div class="sm:col-span-2"><span class="text-[var(--muted-foreground)]">ผู้เปิด/แก้ไขกฎล่าสุด:</span> <span id="d-actor" class="font-medium text-[var(--warning)] break-all"></span></div>
+          <div><span class="text-[var(--muted-foreground)]">เวลาแก้ไข:</span> <span id="d-changed-at" class="font-mono"></span></div>
+          <div><span class="text-[var(--muted-foreground)]">Source CIDR:</span> <span id="d-cidr" class="font-mono text-[var(--error)]"></span></div>
+          <div class="sm:col-span-2"><span class="text-[var(--muted-foreground)]">Firewall / Edge Gateway:</span> <span id="d-fw" class="font-mono break-all"></span></div>
+        </div>
+      </div>
+
+      <div class="space-y-2 text-xs">
+        <div class="font-semibold text-[var(--foreground)]">หลักฐานจากการสแกนจริง (External Active Scan)</div>
+        <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 font-mono space-y-1">
+          <div><span class="text-[var(--muted-foreground)]">Service:</span> <span id="d-service"></span></div>
+          <div><span class="text-[var(--muted-foreground)]">Banner:</span> <span id="d-banner" class="break-all text-[var(--code-foreground)]"></span></div>
+        </div>
+        <p id="d-desc" class="text-[var(--muted-foreground)] leading-relaxed"></p>
+      </div>
+
+      <div class="space-y-2 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-[var(--foreground)]">แนวทางและคำสั่งแก้ไข (Remediation)</span>
+          <button id="btn-copy-cli" type="button" class="text-xs text-[var(--link)] hover:underline cursor-pointer">คัดลอกคำสั่ง</button>
+        </div>
+        <p id="d-remediation" class="text-[var(--muted-foreground)]"></p>
+        <pre id="d-cli" class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 font-mono text-xs overflow-x-auto whitespace-pre-wrap text-[var(--code-foreground)]"></pre>
+      </div>
+
+      <div class="pt-3 border-t border-[var(--border)] space-y-3">
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-mark-resolved" type="button" class="flex-1 text-xs font-medium px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+            ยืนยันว่าปิดพอร์ตแล้ว (Resolved)
+          </button>
+          <button id="btn-toggle-allow-form" type="button" class="flex-1 text-xs font-medium px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-85 cursor-pointer">
+            เพิ่มใน Allowlist ชั่วคราว
+          </button>
+        </div>
+
+        <form id="form-allowlist" class="hidden rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 space-y-2 text-xs">
+          <div class="font-medium">ระบุเหตุผลและวันหมดอายุข้อยกเว้น</div>
+          <input id="allow-reason" type="text" required placeholder="เหตุผล เช่น ใช้งานชั่วคราวสำหรับ Vendor migration" class="w-full px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="allow-approver" type="text" required value="secops-lead@company.co.th" placeholder="ผู้อนุมัติ" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
+            <input id="allow-expiry" type="date" required value="2027-01-31" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
+          </div>
+          <button type="submit" class="w-full py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึกเข้า Allowlist</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run Scan Modal -->
+  <div id="scan-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-semibold">เริ่มสแกน Public Cloud ใหม่</h2>
+        <button id="btn-close-scan-modal" type="button" class="text-xs px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <div class="font-medium mb-1.5">เลือก Cloud Providers ที่ต้องการสแกน</div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input type="checkbox" class="scan-prov accent-[var(--primary)]" value="INET Cloud" checked /> INET Cloud
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input type="checkbox" class="scan-prov accent-[var(--primary)]" value="AWS" checked /> AWS
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input type="checkbox" class="scan-prov accent-[var(--primary)]" value="GCP" checked /> GCP
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input type="checkbox" class="scan-prov accent-[var(--primary)]" value="Azure" checked /> Azure
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-medium mb-1" for="scan-mode-select">โหมดการสแกน</label>
+          <select id="scan-mode-select" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="live_tcp">Live TCP Scan (สแกนจริงกับ Public IP ที่ลงทะเบียนไว้)</option>
+            <option value="demo">Demo Simulation (จำลอง Multi-Cloud + Drift)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+        <button id="btn-cancel-scan" type="button" class="text-xs px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">ยกเลิก</button>
+        <button id="btn-confirm-scan" type="button" class="text-xs font-medium px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">เริ่มสแกนทันที</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-medium shadow-lg"></div>
+
+  <script>
+    const INITIAL_RULES = [
+      { port: 6379, service: "Redis", severity: "CRITICAL", category: "Database / Cache", description: "Redis เปิดออก Public เสี่ยงโดนอ่าน/เขียนข้อมูลใน Memory และ RCE" },
+      { port: 27017, service: "MongoDB", severity: "CRITICAL", category: "Database / Cache", description: "MongoDB เปิดออกสาธารณะ เสี่ยงถูกดูดข้อมูลหรือเรียกค่าไถ่" },
+      { port: 3306, service: "MySQL / MariaDB", severity: "CRITICAL", category: "Database / Cache", description: "ฐานข้อมูล MySQL/MariaDB เปิดตรงสู่ 0.0.0.0/0 เสี่ยงถูก Brute-force" },
+      { port: 5432, service: "PostgreSQL", severity: "CRITICAL", category: "Database / Cache", description: "PostgreSQL เปิดออก Public โดยไม่ผ่าน VPN/Private Subnet" },
+      { port: 3389, service: "RDP (Remote Desktop)", severity: "CRITICAL", category: "Remote Access", description: "พอร์ต RDP เปิด Public เป็นช่องทางหลักที่ Ransomware ใช้เจาะระบบ" },
+      { port: 2375, service: "Docker Daemon API", severity: "CRITICAL", category: "Container", description: "Docker API แบบไม่มี TLS/Auth เปิดออก Public ยึดเครื่องระดับ Root ได้ทันที" },
+      { port: 9200, service: "Elasticsearch", severity: "CRITICAL", category: "Search / Analytics", description: "Elasticsearch REST API เปิดออกสาธารณะ เสี่ยงข้อมูล Log/ลูกค้าหลุด" },
+      { port: 445, service: "SMB / CIFS", severity: "CRITICAL", category: "File Sharing", description: "พอร์ตแชร์ไฟล์ SMB ไม่ควรเปิดออกอินเทอร์เน็ตโดยเด็ดขาด" },
+      { port: 22, service: "SSH", severity: "HIGH", category: "Remote Access", description: "SSH เปิด 0.0.0.0/0 ควรจำกัด Source IP เฉพาะ VPN หรือใช้ Bastion/SSM" },
+      { port: 6443, service: "Kubernetes API", severity: "HIGH", category: "Container", description: "K8s Control Plane เปิดออก Public ควรจำกัด Authorized Networks" },
+      { port: 9090, service: "Prometheus / Admin", severity: "HIGH", category: "Monitoring", description: "หน้า Metrics/Admin เปิดออก Public เผยโครงสร้างระบบภายใน" },
+      { port: 8080, service: "HTTP Alt / Admin Console", severity: "MEDIUM", category: "Web / Admin", description: "มักเป็น Staging App, Jenkins หรือ Admin UI ที่ไม่ผ่าน HTTPS/WAF" },
+      { port: 443, service: "HTTPS", severity: "LOW", category: "Web", description: "พอร์ตเว็บมาตรฐาน ควรตรวจ TLS 1.2+ และ WAF" }
+    ];
+
+    const INITIAL_ALLOWLIST = [
+      { id: "allow-001", ip: "203.154.82.14", port: 443, cloud_provider: "INET Cloud", reason: "Public Corporate Portal HTTPS Gateway (Behind WAF)", approved_by: "secops-lead@company.co.th", expires_at: "2027-06-30" },
+      { id: "allow-002", ip: "54.179.44.210", port: 443, cloud_provider: "AWS", reason: "Production E-Commerce ALB", approved_by: "cloud-arch@company.co.th", expires_at: "2027-12-31" }
+    ];
+
+    const INITIAL_TARGETS = [
+      { asset_id: "inet-vapp-erp-01", public_ip: "203.154.82.41", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-erp", region: "TH-BKK-IDC3", resource_name: "erp-redis-cache-01", owner: "somchai.k@company.co.th", team: "ERP Platform", firewall_ref: "edge-gw-bkk-prod-01 (DNAT-14)" },
+      { asset_id: "inet-vapp-acc-02", public_ip: "203.154.82.77", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-finance", region: "TH-BKK-IDC3", resource_name: "win-accounting-jump02", owner: "nattapong.p@company.co.th", team: "Finance IT", firewall_ref: "edge-gw-bkk-fin (FW-RDP-TEMP)" },
+      { asset_id: "inet-vapp-bi-03", public_ip: "203.154.119.33", cloud_provider: "INET Cloud", account_or_vdc: "vdc-staging-bi", region: "TH-KKN-IDC", resource_name: "bi-mariadb-replica", owner: "pimchanok.s@company.co.th", team: "Data & BI", firewall_ref: "edge-gw-kkn-stg (NAT-DB-02)" },
+      { asset_id: "inet-vapp-web-04", public_ip: "203.154.82.14", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-dmz", region: "TH-BKK-IDC3", resource_name: "corp-portal-waf-gw", owner: "secops-lead@company.co.th", team: "Web Platform", firewall_ref: "edge-gw-bkk-dmz (FW-HTTPS-01)" },
+      { asset_id: "i-0a9f221bc48e7d112", public_ip: "43.208.114.92", cloud_provider: "AWS", account_or_vdc: "aws-prod-th", region: "ap-southeast-7", resource_name: "eks-worker-debug-node", owner: "kittipong.t@company.co.th", team: "DevOps Core", firewall_ref: "sg-08f23a91cc04d11e2" },
+      { asset_id: "rds-pg-loyalty-01", public_ip: "54.179.92.155", cloud_provider: "AWS", account_or_vdc: "aws-uat-sg", region: "ap-southeast-1", resource_name: "loyalty-crm-postgres-uat", owner: "waraporn.w@company.co.th", team: "CRM & Loyalty", firewall_ref: "sg-04bb91d0e88aa3121" },
+      { asset_id: "gce-search-prod-03", public_ip: "34.124.201.88", cloud_provider: "GCP", account_or_vdc: "gcp-search-analytics-prod", region: "asia-southeast1", resource_name: "es-log-ingest-03", owner: "thanakorn.l@company.co.th", team: "Observability", firewall_ref: "allow-es-debug-all" },
+      { asset_id: "az-vm-hr-files-01", public_ip: "20.205.61.140", cloud_provider: "Azure", account_or_vdc: "rg-hr-corp-sea", region: "southeastasia", resource_name: "hr-legacy-app-vm01", owner: "supaporn.m@company.co.th", team: "Corporate Apps", firewall_ref: "nsg-hr-corp-01" }
+    ];
+
+    const INITIAL_FINDINGS = [
+      {
+        finding_id: "FND-INET-6379", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-erp", region: "TH-BKK-IDC3",
+        resource_name: "erp-redis-cache-01", resource_type: "INET Cloud VM (vApp)", public_ip: "203.154.82.41", port: 6379,
+        service: "Redis", banner: "-NOAUTH Authentication required (Redis 7.0.15)", severity: "CRITICAL", category: "Database / Cache",
+        status: "OPEN", is_new_drift: true, owner: "somchai.k@company.co.th", team: "ERP Platform",
+        firewall_ref: "edge-gw-bkk-prod-01 (DNAT-14)", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "somchai.k@company.co.th (INET Portal)", changed_at: "2026-12-22 08:14 ICT",
+        description: "พบ Redis Cache เปิดพอร์ต 6379 ออกสาธารณะผ่าน DNAT บน INET Edge Gateway ทำให้ภายนอกเชื่อมต่อได้โดยตรง",
+        remediation: "ลบ DNAT Rule สำหรับพอร์ต 6379 บน INET Edge Gateway ให้เชื่อมต่อผ่าน Private Org VDC Network เท่านั้น",
+        remediation_cli: "# INET Cloud Portal (VMware Cloud Director / NSX-T)\n1. เข้า VDC 'vdc-prod-erp' -> Edge Gateway 'edge-gw-bkk-prod-01'\n2. เมนู NAT -> ปิด/ลบ Rule 'DNAT-14' (203.154.82.41:6379 -> 10.20.4.18:6379)\n3. เมนู Firewall -> บล็อก Inbound TCP/6379 จาก Source ANY (0.0.0.0/0)"
+      },
+      {
+        finding_id: "FND-INET-3389", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-finance", region: "TH-BKK-IDC3",
+        resource_name: "win-accounting-jump02", resource_type: "INET Cloud Windows VM", public_ip: "203.154.82.77", port: 3389,
+        service: "RDP (Remote Desktop)", banner: "MS-RDP NLA Enabled (Windows Server 2022)", severity: "CRITICAL", category: "Remote Access",
+        status: "OPEN", is_new_drift: true, owner: "nattapong.p@company.co.th", team: "Finance IT",
+        firewall_ref: "edge-gw-bkk-fin (FW-RDP-TEMP)", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "vendor-support01@partner.co.th (INET Portal)", changed_at: "2026-12-22 06:42 ICT",
+        description: "พบพอร์ต RDP (3389) เปิดรับการเชื่อมต่อจากทุก IP บนเครื่อง Finance Jump Server เสี่ยงต่อ Ransomware สูงมาก",
+        remediation: "ปิดกฎ FW-RDP-TEMP ทันที และบังคับให้ Vendor เข้าผ่าน SSL VPN + MFA",
+        remediation_cli: "# INET Cloud Portal (NSX-T Edge Firewall)\n1. เข้า VDC 'vdc-prod-finance' -> Edge Gateway 'edge-gw-bkk-fin'\n2. เมนู Firewall -> ปิด Rule 'FW-RDP-TEMP' (ANY -> 203.154.82.77:3389)"
+      },
+      {
+        finding_id: "FND-AWS-2375", cloud_provider: "AWS", account_or_vdc: "aws-prod-th (482910334102)", region: "ap-southeast-7",
+        resource_name: "eks-worker-debug-node", resource_type: "EC2 Instance", public_ip: "43.208.114.92", port: 2375,
+        service: "Docker Daemon API", banner: "HTTP/1.1 404 Not Found | Api-Version: 1.45 (Docker Daemon)", severity: "CRITICAL", category: "Container",
+        status: "OPEN", is_new_drift: true, owner: "kittipong.t@company.co.th", team: "DevOps Core",
+        firewall_ref: "sg-08f23a91cc04d11e2", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "iam/kittipong.t (AWS CloudTrail)", changed_at: "2026-12-22 07:55 ICT",
+        description: "Docker Daemon API พอร์ต 2375 (ไม่เข้ารหัส) เปิดรับ 0.0.0.0/0 บน EC2 ใน AWS Thailand Region",
+        remediation: "ถอนกฎ Inbound 2375 ใน Security Group และปิด TCP listener ใน /etc/docker/daemon.json",
+        remediation_cli: "aws ec2 revoke-security-group-ingress \\\n  --region ap-southeast-7 \\\n  --group-id sg-08f23a91cc04d11e2 \\\n  --protocol tcp --port 2375 --cidr 0.0.0.0/0"
+      },
+      {
+        finding_id: "FND-GCP-9200", cloud_provider: "GCP", account_or_vdc: "gcp-search-analytics-prod", region: "asia-southeast1",
+        resource_name: "es-log-ingest-03", resource_type: "Compute Engine VM", public_ip: "34.124.201.88", port: 9200,
+        service: "Elasticsearch", banner: "HTTP/1.1 200 OK | cluster_name: log-prod-es (v8.13.2)", severity: "CRITICAL", category: "Search / Analytics",
+        status: "OPEN", is_new_drift: true, owner: "thanakorn.l@company.co.th", team: "Observability",
+        firewall_ref: "allow-es-debug-all", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "thanakorn.l@company.co.th (GCP Audit Log)", changed_at: "2026-12-22 04:18 ICT",
+        description: "Elasticsearch API พอร์ต 9200 ตอบกลับ HTTP 200 จากอินเทอร์เน็ตภายนอก",
+        remediation: "จำกัด Source Ranges ของ VPC Firewall Rule เหลือเฉพาะ Subnet ภายใน",
+        remediation_cli: "gcloud compute firewall-rules update allow-es-debug-all \\\n  --project=gcp-search-analytics-prod \\\n  --source-ranges=10.148.0.0/20"
+      },
+      {
+        finding_id: "FND-INET-3306", cloud_provider: "INET Cloud", account_or_vdc: "vdc-staging-bi", region: "TH-KKN-IDC",
+        resource_name: "bi-mariadb-replica", resource_type: "INET Cloud Linux VM", public_ip: "203.154.119.33", port: 3306,
+        service: "MySQL / MariaDB", banner: "10.11.7-MariaDB-1:10.11.7+maria~ubu2204", severity: "CRITICAL", category: "Database / Cache",
+        status: "OPEN", is_new_drift: false, owner: "pimchanok.s@company.co.th", team: "Data & BI",
+        firewall_ref: "edge-gw-kkn-stg (NAT-DB-02)", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "pimchanok.s@company.co.th (VCD API)", changed_at: "2026-12-21 19:05 ICT",
+        description: "ฐานข้อมูล MariaDB บน INET Khon Kaen IDC เปิดพอร์ต 3306 สู่ภายนอก",
+        remediation: "จำกัด Source IP บน Edge Gateway ให้เฉพาะ IP ออฟฟิศ/VPN",
+        remediation_cli: "# INET Cloud Portal (TH-KKN-IDC)\n1. เข้า VDC 'vdc-staging-bi' -> Edge Gateway 'edge-gw-kkn-stg'\n2. แก้ไข Firewall Rule 'NAT-DB-02' เปลี่ยน Source จาก ANY เป็น Corporate VPN CIDR"
+      },
+      {
+        finding_id: "FND-AWS-5432", cloud_provider: "AWS", account_or_vdc: "aws-uat-sg (482910334109)", region: "ap-southeast-1",
+        resource_name: "loyalty-crm-postgres-uat", resource_type: "RDS PostgreSQL", public_ip: "54.179.92.155", port: 5432,
+        service: "PostgreSQL", banner: "PostgreSQL 16.3 SSL handshake supported", severity: "CRITICAL", category: "Database / Cache",
+        status: "OPEN", is_new_drift: false, owner: "waraporn.w@company.co.th", team: "CRM & Loyalty",
+        firewall_ref: "sg-04bb91d0e88aa3121", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "assumed-role/DevAdmin/waraporn.w", changed_at: "2026-12-21 22:30 ICT",
+        description: "RDS PostgreSQL ตั้งค่า PubliclyAccessible=true พร้อมเปิด Security Group 0.0.0.0/0",
+        remediation: "ปิด PubliclyAccessible บน RDS และถอนกฎ 0.0.0.0/0 พอร์ต 5432",
+        remediation_cli: "aws ec2 revoke-security-group-ingress \\\n  --region ap-southeast-1 \\\n  --group-id sg-04bb91d0e88aa3121 \\\n  --protocol tcp --port 5432 --cidr 0.0.0.0/0"
+      },
+      {
+        finding_id: "FND-INET-22", cloud_provider: "INET Cloud", account_or_vdc: "vdc-staging-bi", region: "TH-KKN-IDC",
+        resource_name: "bi-mariadb-replica", resource_type: "INET Cloud Linux VM", public_ip: "203.154.119.33", port: 22,
+        service: "SSH", banner: "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10", severity: "HIGH", category: "Remote Access",
+        status: "OPEN", is_new_drift: false, owner: "pimchanok.s@company.co.th", team: "Data & BI",
+        firewall_ref: "edge-gw-kkn-stg (FW-SSH-ANY)", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "pimchanok.s@company.co.th", changed_at: "2026-12-20 11:20 ICT",
+        description: "เปิดพอร์ต SSH (22) สู่ 0.0.0.0/0 เสี่ยงโดน Bot Brute-force ต่อเนื่อง",
+        remediation: "เปลี่ยน Source CIDR จาก ANY เป็น IP Office / VPN Gateway เท่านั้น",
+        remediation_cli: "# INET Cloud Portal\nแก้ไข Rule 'FW-SSH-ANY' บน edge-gw-kkn-stg ให้รับเฉพาะ Office Static IP"
+      },
+      {
+        finding_id: "FND-AZ-8080", cloud_provider: "Azure", account_or_vdc: "rg-hr-corp-sea", region: "southeastasia",
+        resource_name: "hr-legacy-app-vm01", resource_type: "Azure Virtual Machine", public_ip: "20.205.61.140", port: 8080,
+        service: "HTTP Alt / Admin Console", banner: "HTTP/1.1 200 OK | X-Jenkins: 2.440.2 (Admin Login)", severity: "MEDIUM", category: "Web / Admin",
+        status: "OPEN", is_new_drift: false, owner: "supaporn.m@company.co.th", team: "Corporate Apps",
+        firewall_ref: "nsg-hr-corp-01 (AllowAnyCustom8080)", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "supaporn.m@company.co.th (Azure Activity Log)", changed_at: "2026-12-21 15:40 ICT",
+        description: "พบหน้า Jenkins Admin Login เปิดบนพอร์ต 8080 แบบ HTTP ไม่เข้ารหัส",
+        remediation: "ย้าย Jenkins ไปหลัง VPN/Reverse Proxy HTTPS และปิดพอร์ต 8080 บน NSG",
+        remediation_cli: "az network nsg rule update --resource-group rg-hr-corp-sea --nsg-name nsg-hr-corp-01 --name AllowAnyCustom8080 --access Deny"
+      },
+      {
+        finding_id: "FND-INET-443", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-dmz", region: "TH-BKK-IDC3",
+        resource_name: "corp-portal-waf-gw", resource_type: "INET Edge Load Balancer", public_ip: "203.154.82.14", port: 443,
+        service: "HTTPS", banner: "HTTP/1.1 200 OK | Server: nginx (TLS 1.3)", severity: "LOW", category: "Web",
+        status: "ALLOWLISTED", is_new_drift: false, owner: "secops-lead@company.co.th", team: "Web Platform",
+        firewall_ref: "edge-gw-bkk-dmz (FW-HTTPS-01)", exposed_rule_cidr: "0.0.0.0/0",
+        changed_by: "terraform-ci", changed_at: "2026-11-12 10:00 ICT",
+        description: "HTTPS Gateway สำหรับเว็บองค์กร ผ่านการอนุมัติใน Allowlist และมี WAF ป้องกัน",
+        remediation: "ตรวจสอบอายุใบรับรอง TLS และนโยบาย WAF เป็นประจำ",
+        remediation_cli: "# Approved Endpoint (allow-001) — Expires 2027-06-30"
+      }
+    ];
+
+    const INITIAL_DRIFT = [
+      {
+        event_id: "DRF-101", event_type: "PORT_OPENED", cloud_provider: "INET Cloud", resource_name: "erp-redis-cache-01",
+        public_ip: "203.154.82.41", port: 6379, service: "Redis", severity: "CRITICAL",
+        actor: "somchai.k@company.co.th (INET Portal)", owner: "somchai.k@company.co.th",
+        summary: "เปิด DNAT Rule ใหม่ (DNAT-14) บน edge-gw-bkk-prod-01 ทำให้ Redis 6379 ออก Public", timestamp: "2026-12-22 08:14 ICT"
+      },
+      {
+        event_id: "DRF-102", event_type: "PORT_OPENED", cloud_provider: "AWS", resource_name: "eks-worker-debug-node",
+        public_ip: "43.208.114.92", port: 2375, service: "Docker Daemon API", severity: "CRITICAL",
+        actor: "iam/kittipong.t (AWS CloudTrail)", owner: "kittipong.t@company.co.th",
+        summary: "เพิ่มกฎ Inbound 0.0.0.0/0:2375 บน sg-08f23a91cc04d11e2 (ap-southeast-7)", timestamp: "2026-12-22 07:55 ICT"
+      },
+      {
+        event_id: "DRF-103", event_type: "PORT_OPENED", cloud_provider: "INET Cloud", resource_name: "win-accounting-jump02",
+        public_ip: "203.154.82.77", port: 3389, service: "RDP (Remote Desktop)", severity: "CRITICAL",
+        actor: "vendor-support01@partner.co.th (INET Portal)", owner: "nattapong.p@company.co.th",
+        summary: "สร้างกฎชั่วคราว FW-RDP-TEMP เปิดพอร์ต 3389 บน edge-gw-bkk-fin", timestamp: "2026-12-22 06:42 ICT"
+      }
+    ];
+
+    const state = {
+      scanId: "SCAN-SEED-001",
+      findings: JSON.parse(JSON.stringify(INITIAL_FINDINGS)),
+      targets: JSON.parse(JSON.stringify(INITIAL_TARGETS)),
+      drift: JSON.parse(JSON.stringify(INITIAL_DRIFT)),
+      rules: JSON.parse(JSON.stringify(INITIAL_RULES)),
+      allowlist: JSON.parse(JSON.stringify(INITIAL_ALLOWLIST)),
+      scheduler: { enabled: true, interval_minutes: 60, mode: "live_tcp", last_run_at: null, next_run_at: null },
+      selectedFindingId: null,
+      activeTab: "exposures",
+      scanCounter: 2,
+      apiAvailable: false
+    };
+
+    const SEV_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+    const SEV_WEIGHT = { CRITICAL: 14, HIGH: 7, MEDIUM: 3, LOW: 1 };
+
+    function providerClass(p) {
+      if (p === "INET Cloud") return "provider-inet";
+      if (p === "AWS") return "provider-aws";
+      if (p === "GCP") return "provider-gcp";
+      if (p === "Azure") return "provider-azure";
+      return "provider-custom";
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 3000);
+    }
+
+    function switchTab(target) {
+      state.activeTab = target;
+      document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === target)));
+      ["exposures", "targets", "drift", "policy", "collectors"].forEach(id => {
+        document.getElementById(`panel-${id}`).classList.toggle("hidden", id !== target);
+      });
+    }
+
+    function calcPostureScore() {
+      let penalty = 0;
+      state.findings.forEach(f => {
+        if (f.status === "OPEN") penalty += (SEV_WEIGHT[f.severity] || 2);
+      });
+      return Math.max(0, 100 - Math.min(penalty, 100));
+    }
+
+    function renderScheduler() {
+      const s = state.scheduler;
+      const chip = document.getElementById("polling-status-chip");
+      if (s.enabled) {
+        chip.textContent = `● Auto-Scan: ทุก ${s.interval_minutes} นาที`;
+        chip.style.color = "var(--success)";
+      } else {
+        chip.textContent = "○ Auto-Scan: ปิดอยู่";
+        chip.style.color = "var(--muted-foreground)";
+      }
+      document.getElementById("sched-enabled").checked = !!s.enabled;
+      document.getElementById("sched-interval").value = String(s.interval_minutes || 60);
+      document.getElementById("sched-mode").value = s.mode || "live_tcp";
+      document.getElementById("sched-next-run").textContent = s.enabled
+        ? `รอบถัดไป: ทุกๆ ${s.interval_minutes} นาที (${s.mode === "live_tcp" ? "Live TCP" : "Demo"})`
+        : "หยุดการสแกนอัตโนมัติชั่วคราว";
+    }
+
+    function renderKPIs() {
+      const open = state.findings.filter(f => f.status === "OPEN");
+      const crit = open.filter(f => f.severity === "CRITICAL").length;
+      const high = open.filter(f => f.severity === "HIGH").length;
+      const driftOpen = open.filter(f => f.is_new_drift).length;
+      const uniqueProviders = new Set(state.targets.map(t => t.cloud_provider)).size;
+      const score = calcPostureScore();
+
+      document.getElementById("kpi-crit-high").textContent = crit + high;
+      document.getElementById("kpi-crit-sub").textContent = `${crit} Critical · ${high} High`;
+      document.getElementById("kpi-drift").textContent = driftOpen;
+      document.getElementById("kpi-assets").textContent = state.targets.length;
+      document.getElementById("kpi-providers-sub").textContent = `${uniqueProviders} Clouds`;
+      document.getElementById("kpi-score").textContent = score;
+      document.getElementById("kpi-score-label").textContent =
+        score >= 80 ? "สถานะดี (Low Exposure)" : score >= 50 ? "เสี่ยงปานกลาง — ควรเร่งปิดพอร์ตสำคัญ" : "ความเสี่ยงสูง — มีพอร์ตวิกฤตเปิดสู่สาธารณะ";
+
+      document.getElementById("tab-count-exposures").textContent = open.length;
+      document.getElementById("tab-count-targets").textContent = state.targets.length;
+      document.getElementById("tab-count-drift").textContent = state.drift.length;
+      document.getElementById("last-scan-chip").textContent = `Scan: ${state.scanId}`;
+    }
+
+    function renderCharts() {
+      const open = state.findings.filter(f => f.status === "OPEN");
+      const providers = ["INET Cloud", "AWS", "GCP", "Azure"];
+      const maxProv = Math.max(1, ...providers.map(p => open.filter(f => f.cloud_provider === p).length));
+
+      document.getElementById("chart-providers").innerHTML = providers.map(p => {
+        const list = open.filter(f => f.cloud_provider === p);
+        const cCrit = list.filter(f => f.severity === "CRITICAL").length;
+        const cHigh = list.filter(f => f.severity === "HIGH").length;
+        const cOther = list.length - cCrit - cHigh;
+        return `
+          <button type="button" data-quick-prov="${p}" class="w-full text-left group cursor-pointer">
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="font-medium group-hover:underline">${p}</span>
+              <span class="font-mono text-[var(--muted-foreground)]">${list.length} open (${cCrit} Crit / ${cHigh} High)</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden flex">
+              <div style="width:${(cCrit / maxProv) * 100}%; background:var(--error)"></div>
+              <div style="width:${(cHigh / maxProv) * 100}%; background:var(--warning)"></div>
+              <div style="width:${(cOther / maxProv) * 100}%; background:var(--chart-3)"></div>
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      document.querySelectorAll("[data-quick-prov]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.getElementById("filter-provider").value = btn.dataset.quickProv;
+          document.getElementById("filter-status").value = "OPEN";
+          renderFindings();
+        });
+      });
+
+      const svcMap = {};
+      open.forEach(f => {
+        const key = `${f.service} (:${f.port})`;
+        if (!svcMap[key]) svcMap[key] = { label: key, count: 0, severity: f.severity, port: f.port };
+        svcMap[key].count += 1;
+      });
+      const topSvcs = Object.values(svcMap).sort((a, b) => (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) || (b.count - a.count)).slice(0, 6);
+      const maxSvc = Math.max(1, ...topSvcs.map(s => s.count));
+
+      document.getElementById("chart-services").innerHTML = topSvcs.length ? topSvcs.map(s => `
+        <button type="button" data-quick-port="${s.port}" class="w-full text-left flex items-center gap-3 text-xs hover:opacity-85 cursor-pointer">
+          <span class="w-40 sm:w-48 truncate font-medium">${escapeHtml(s.label)}</span>
+          <div class="flex-1 h-2 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden">
+            <div class="h-full rounded-full" style="width:${(s.count / maxSvc) * 100}%; background:${s.severity === 'CRITICAL' ? 'var(--error)' : s.severity === 'HIGH' ? 'var(--warning)' : 'var(--chart-3)'}"></div>
+          </div>
+          <span class="font-mono w-6 text-right tabular-nums">${s.count}</span>
+        </button>
+      `).join("") : `<div class="text-xs text-[var(--muted-foreground)] py-4 text-center">ไม่พบพอร์ตเสี่ยงสถานะ Open</div>`;
+
+      document.querySelectorAll("[data-quick-port]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.getElementById("search-input").value = btn.dataset.quickPort;
+          renderFindings();
+        });
+      });
+    }
+
+    function getFilteredFindings() {
+      const q = document.getElementById("search-input").value.trim().toLowerCase();
+      const prov = document.getElementById("filter-provider").value;
+      const sev = document.getElementById("filter-severity").value;
+      const status = document.getElementById("filter-status").value;
+      const driftOnly = document.getElementById("filter-drift-only").checked;
+
+      return state.findings
+        .filter(f => {
+          if (prov !== "All" && f.cloud_provider !== prov) return false;
+          if (sev !== "All" && f.severity !== sev) return false;
+          if (status !== "All" && f.status !== status) return false;
+          if (driftOnly && !f.is_new_drift) return false;
+          if (q) {
+            const hay = `${f.public_ip} ${f.port} ${f.resource_name} ${f.service} ${f.owner} ${f.team} ${f.changed_by} ${f.firewall_ref} ${f.account_or_vdc} ${f.cloud_provider}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) || (b.is_new_drift - a.is_new_drift));
+    }
+
+    function renderFindings() {
+      const items = getFilteredFindings();
+      const tbody = document.getElementById("findings-tbody");
+      const mobile = document.getElementById("findings-mobile");
+      const empty = document.getElementById("findings-empty");
+
+      if (!items.length) {
+        tbody.innerHTML = "";
+        mobile.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+
+      tbody.innerHTML = items.map(f => `
+        <tr class="hover:bg-[var(--background)]/60 transition">
+          <td class="py-3 px-4 align-top whitespace-nowrap">
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded font-semibold sev-${f.severity}">${f.severity}</span>
+              ${f.is_new_drift && f.status === 'OPEN' ? `<span class="px-1.5 py-0.5 rounded text-xs font-medium sev-HIGH">NEW</span>` : ``}
+            </div>
+          </td>
+          <td class="py-3 px-4 align-top whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded font-medium ${providerClass(f.cloud_provider)}">${escapeHtml(f.cloud_provider)}</span>
+            <div class="text-[var(--muted-foreground)] font-mono mt-1">${escapeHtml(f.region)}</div>
+          </td>
+          <td class="py-3 px-4 align-top">
+            <div class="font-mono font-semibold text-[var(--foreground)]">${escapeHtml(f.public_ip)}:${f.port}</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">${escapeHtml(f.resource_name)} · <span class="font-mono">${escapeHtml(f.account_or_vdc)}</span></div>
+          </td>
+          <td class="py-3 px-4 align-top max-w-[220px]">
+            <div class="font-medium">${escapeHtml(f.service)}</div>
+            <div class="text-[var(--muted-foreground)] font-mono truncate mt-0.5" title="${escapeHtml(f.banner)}">${escapeHtml(f.banner || "TCP Open")}</div>
+          </td>
+          <td class="py-3 px-4 align-top">
+            <div class="font-medium">${escapeHtml(f.owner)}</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">${escapeHtml(f.team)} · <span class="font-mono">${escapeHtml(f.firewall_ref)}</span></div>
+          </td>
+          <td class="py-3 px-4 align-top whitespace-nowrap">
+            <span class="font-medium status-${f.status}">● ${f.status}</span>
+          </td>
+          <td class="py-3 px-4 align-top text-right whitespace-nowrap">
+            <button type="button" data-open-detail="${f.finding_id}" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">
+              ดูรายละเอียด
+            </button>
+          </td>
+        </tr>
+      `).join("");
+
+      mobile.innerHTML = items.map(f => `
+        <div class="p-3.5 space-y-2 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded font-semibold sev-${f.severity}">${f.severity}</span>
+              <span class="px-2 py-0.5 rounded font-medium ${providerClass(f.cloud_provider)}">${escapeHtml(f.cloud_provider)}</span>
+              ${f.is_new_drift && f.status === 'OPEN' ? `<span class="px-1.5 py-0.5 rounded font-medium sev-HIGH">NEW</span>` : ``}
+            </div>
+            <span class="font-medium status-${f.status}">● ${f.status}</span>
+          </div>
+          <div>
+            <div class="font-mono font-semibold text-sm">${escapeHtml(f.public_ip)}:${f.port} <span class="font-sans font-normal text-xs text-[var(--muted-foreground)]">(${escapeHtml(f.service)})</span></div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">${escapeHtml(f.resource_name)} · ${escapeHtml(f.region)}</div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <span class="text-[var(--muted-foreground)] truncate">Owner: ${escapeHtml(f.owner)}</span>
+            <button type="button" data-open-detail="${f.finding_id}" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] shrink-0 cursor-pointer">
+              ตรวจสอบ &amp; แก้ไข
+            </button>
+          </div>
+        </div>
+      `).join("");
+
+      document.querySelectorAll("[data-open-detail]").forEach(btn => {
+        btn.addEventListener("click", () => openDetail(btn.dataset.openDetail));
+      });
+    }
+
+    function renderTargets() {
+      document.getElementById("targets-total-label").textContent = `${state.targets.length} Public IPs`;
+      document.getElementById("targets-tbody").innerHTML = state.targets.map(t => `
+        <tr class="hover:bg-[var(--background)]/60">
+          <td class="py-2.5 px-4 font-mono font-semibold">${escapeHtml(t.public_ip)}</td>
+          <td class="py-2.5 px-4 whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded font-medium ${providerClass(t.cloud_provider)}">${escapeHtml(t.cloud_provider)}</span>
+            <span class="text-[var(--muted-foreground)] font-mono ml-1">${escapeHtml(t.region)}</span>
+          </td>
+          <td class="py-2.5 px-4">
+            <div class="font-medium">${escapeHtml(t.resource_name)}</div>
+            <div class="text-[var(--muted-foreground)] font-mono">${escapeHtml(t.account_or_vdc)}</div>
+          </td>
+          <td class="py-2.5 px-4">
+            <div>${escapeHtml(t.owner)}</div>
+            <div class="text-[var(--muted-foreground)]">${escapeHtml(t.team)}</div>
+          </td>
+          <td class="py-2.5 px-4 font-mono text-[var(--muted-foreground)]">${escapeHtml(t.firewall_ref)}</td>
+          <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
+            <button type="button" data-scan-ip="${escapeHtml(t.public_ip)}" class="px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">สแกนทันที</button>
+            <button type="button" data-del-target="${escapeHtml(t.asset_id)}" class="px-2 py-1 rounded-lg text-[var(--error)] hover:underline cursor-pointer">ลบ</button>
+          </td>
+        </tr>
+      `).join("");
+
+      document.querySelectorAll("[data-scan-ip]").forEach(btn => {
+        btn.addEventListener("click", () => runSingleIpScan(btn.dataset.scanIp));
+      });
+      document.querySelectorAll("[data-del-target]").forEach(btn => {
+        btn.addEventListener("click", () => deleteTarget(btn.dataset.delTarget));
+      });
+    }
+
+    function renderDrift() {
+      document.getElementById("drift-list").innerHTML = state.drift.map(ev => {
+        const isOpen = ev.event_type === "PORT_OPENED";
+        return `
+          <div class="py-3.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 text-xs">
+            <div class="space-y-1 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded font-semibold ${isOpen ? 'sev-CRITICAL' : 'sev-LOW'}">
+                  ${isOpen ? '+ PORT OPENED' : '✓ PORT CLOSED'}
+                </span>
+                <span class="px-2 py-0.5 rounded font-medium ${providerClass(ev.cloud_provider)}">${escapeHtml(ev.cloud_provider)}</span>
+                <span class="font-mono font-semibold">${escapeHtml(ev.public_ip)}:${ev.port}</span>
+                <span class="text-[var(--muted-foreground)]">(${escapeHtml(ev.service)})</span>
+              </div>
+              <p class="text-[var(--foreground)]">${escapeHtml(ev.summary)}</p>
+              <div class="text-[var(--muted-foreground)]">
+                ผู้ดำเนินการ: <span class="text-[var(--foreground)] font-medium">${escapeHtml(ev.actor)}</span> · Resource: <span class="font-mono">${escapeHtml(ev.resource_name)}</span>
+              </div>
+            </div>
+            <div class="font-mono text-[var(--muted-foreground)] shrink-0">${escapeHtml(ev.timestamp)}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderPolicyAndAllowlist() {
+      document.getElementById("rules-tbody").innerHTML = state.rules
+        .slice()
+        .sort((a, b) => (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) || (a.port - b.port))
+        .map(r => `
+          <tr>
+            <td class="py-2.5 pr-3 font-mono font-semibold">${r.port}/tcp</td>
+            <td class="py-2.5 pr-3 font-medium">${escapeHtml(r.service)}</td>
+            <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded font-semibold sev-${r.severity}">${r.severity}</span></td>
+            <td class="py-2.5 pr-3 text-[var(--muted-foreground)]">${escapeHtml(r.category || "Custom")}</td>
+            <td class="py-2.5 text-[var(--muted-foreground)]">${escapeHtml(r.description || "-")}</td>
+          </tr>
+        `).join("");
+
+      const allowEl = document.getElementById("allowlist-cards");
+      allowEl.innerHTML = state.allowlist.length ? state.allowlist.map(a => `
+        <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono font-semibold">${escapeHtml(a.ip)}:${a.port}</span>
+            <span class="px-1.5 py-0.5 rounded ${providerClass(a.cloud_provider)}">${escapeHtml(a.cloud_provider)}</span>
+          </div>
+          <p class="text-[var(--muted-foreground)]">${escapeHtml(a.reason)}</p>
+          <div class="flex items-center justify-between text-[var(--muted-foreground)] pt-1">
+            <span>หมดอายุ: <span class="font-mono">${escapeHtml(a.expires_at)}</span></span>
+            <button type="button" data-revoke-allow="${a.id}" class="text-[var(--error)] hover:underline cursor-pointer">เพิกถอน</button>
+          </div>
+        </div>
+      `).join("") : `<div class="text-xs text-[var(--muted-foreground)]">ยังไม่มีรายการ Allowlist</div>`;
+
+      document.querySelectorAll("[data-revoke-allow]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const id = btn.dataset.revokeAllow;
+          if (state.apiAvailable) {
+            await fetch(`/api/allowlist/${encodeURIComponent(id)}`, { method: "DELETE" });
+          }
+          const entry = state.allowlist.find(a => a.id === id);
+          state.allowlist = state.allowlist.filter(a => a.id !== id);
+          if (entry) {
+            state.findings.forEach(f => {
+              if (f.public_ip === entry.ip && f.port === entry.port && f.status === "ALLOWLISTED") f.status = "OPEN";
+            });
+          }
+          renderAll();
+          showToast("เพิกถอนรายการ Allowlist แล้ว");
+        });
+      });
+    }
+
+    function openDetail(findingId) {
+      const f = state.findings.find(x => x.finding_id === findingId);
+      if (!f) return;
+      state.selectedFindingId = findingId;
+
+      const sevEl = document.getElementById("d-severity");
+      sevEl.textContent = f.severity;
+      sevEl.className = `text-xs font-semibold px-2 py-0.5 rounded sev-${f.severity}`;
+
+      const provEl = document.getElementById("d-provider");
+      provEl.textContent = `${f.cloud_provider} · ${f.region}`;
+      provEl.className = `text-xs font-medium px-2 py-0.5 rounded ${providerClass(f.cloud_provider)}`;
+
+      document.getElementById("d-drift").classList.toggle("hidden", !(f.is_new_drift && f.status === "OPEN"));
+      document.getElementById("d-title").textContent = `${f.public_ip}:${f.port} (${f.service})`;
+      document.getElementById("d-subtitle").textContent = `${f.resource_name} · ${f.resource_type} · ${f.account_or_vdc}`;
+      document.getElementById("d-owner").textContent = f.owner;
+      document.getElementById("d-team").textContent = f.team;
+      document.getElementById("d-actor").textContent = f.changed_by;
+      document.getElementById("d-changed-at").textContent = f.changed_at;
+      document.getElementById("d-cidr").textContent = f.exposed_rule_cidr;
+      document.getElementById("d-fw").textContent = f.firewall_ref;
+      document.getElementById("d-service").textContent = `${f.service} (TCP/${f.port})`;
+      document.getElementById("d-banner").textContent = f.banner || "No banner returned";
+      document.getElementById("d-desc").textContent = f.description;
+      document.getElementById("d-remediation").textContent = f.remediation;
+      document.getElementById("d-cli").textContent = f.remediation_cli;
+
+      document.getElementById("form-allowlist").classList.add("hidden");
+      document.getElementById("detail-overlay").classList.remove("hidden");
+    }
+
+    function closeDetail() {
+      document.getElementById("detail-overlay").classList.add("hidden");
+      state.selectedFindingId = null;
+    }
+
+    function renderAll() {
+      renderScheduler();
+      renderKPIs();
+      renderCharts();
+      renderFindings();
+      renderTargets();
+      renderDrift();
+      renderPolicyAndAllowlist();
+    }
+
+    async function deleteTarget(assetId) {
+      if (state.apiAvailable) {
+        await fetch(`/api/targets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+      }
+      state.targets = state.targets.filter(t => t.asset_id !== assetId);
+      renderAll();
+      showToast("ลบ Public IP ออกจากรายการแล้ว");
+    }
+
+    async function runSingleIpScan(ip) {
+      showProgressBanner(`กำลังสแกนพอร์ตเสี่ยงของ ${ip} ...`);
+      if (state.apiAvailable) {
+        try {
+          const res = await fetch("/api/scans/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "live_tcp", custom_targets: [ip] })
+          });
+          if (!res.ok) throw new Error(await res.text());
+          await hydrateFromBackendIfAvailable();
+          finishProgressBanner(`สแกน ${ip} เสร็จสมบูรณ์ (Live TCP)`);
+          switchTab("exposures");
+          return;
+        } catch (err) {
+          finishProgressBanner(`สแกนไม่สำเร็จ: ${err.message}`);
+          return;
+        }
+      }
+      setTimeout(() => {
+        finishProgressBanner(`สแกน ${ip} เสร็จสมบูรณ์ (โหมด Preview)`);
+      }, 900);
+    }
+
+    function showProgressBanner(text) {
+      const banner = document.getElementById("scan-banner");
+      banner.classList.remove("hidden");
+      document.getElementById("scan-status-text").textContent = text;
+      document.getElementById("scan-pct").textContent = "45%";
+      document.getElementById("scan-bar").style.width = "45%";
+    }
+
+    function finishProgressBanner(text) {
+      document.getElementById("scan-status-text").textContent = text;
+      document.getElementById("scan-pct").textContent = "100%";
+      document.getElementById("scan-bar").style.width = "100%";
+      showToast(text);
+      setTimeout(() => document.getElementById("scan-banner").classList.add("hidden"), 1100);
+    }
+
+    // Event bindings
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById("btn-quick-add-ip").addEventListener("click", () => {
+      switchTab("targets");
+      document.getElementById("t-ip").focus();
+    });
+    document.getElementById("polling-status-chip").addEventListener("click", () => switchTab("targets"));
+
+    // Scheduler form
+    document.getElementById("form-scheduler").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        enabled: document.getElementById("sched-enabled").checked,
+        interval_minutes: parseInt(document.getElementById("sched-interval").value, 10),
+        mode: document.getElementById("sched-mode").value
+      };
+      if (state.apiAvailable) {
+        const res = await fetch("/api/scheduler", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) state.scheduler = await res.json();
+      } else {
+        state.scheduler = { ...state.scheduler, ...payload };
+      }
+      renderScheduler();
+      showToast(payload.enabled ? `ตั้งเวลา Polling Scan ทุก ${payload.interval_minutes} นาทีแล้ว` : "ปิด Auto-Scan ชั่วคราวแล้ว");
+    });
+
+    // Add Single Public IP
+    document.getElementById("form-add-target").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        public_ip: document.getElementById("t-ip").value.trim(),
+        cloud_provider: document.getElementById("t-provider").value,
+        resource_name: document.getElementById("t-name").value.trim(),
+        account_or_vdc: document.getElementById("t-vdc").value.trim(),
+        region: document.getElementById("t-region").value.trim(),
+        owner: document.getElementById("t-owner").value.trim() || "unassigned@company.co.th",
+        team: "Infra Ops",
+        firewall_ref: document.getElementById("t-fw").value.trim() || "edge-gw-default"
+      };
+      if (state.apiAvailable) {
+        const res = await fetch("/api/targets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast(`เพิ่ม IP ไม่สำเร็จ: ${err.detail || "รูปแบบ IP ไม่ถูกต้อง"}`);
+          return;
+        }
+        const data = await res.json();
+        state.targets = [...data.targets, ...state.targets];
+        showToast(`เพิ่ม ${data.added_count} Public IP เข้าระบบแล้ว`);
+      } else {
+        if (!/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(payload.public_ip)) {
+          showToast("รูปแบบ IP ไม่ถูกต้อง (ตัวอย่าง: 203.154.82.55)");
+          return;
+        }
+        state.targets.unshift({
+          asset_id: `tgt-${Date.now().toString().slice(-5)}`,
+          ...payload,
+          resource_name: payload.resource_name || `host-${payload.public_ip}`
+        });
+        showToast(`เพิ่ม ${payload.public_ip} (${payload.cloud_provider}) เข้าระบบแล้ว`);
+      }
+      document.getElementById("t-ip").value = "";
+      document.getElementById("t-name").value = "";
+      renderAll();
+    });
+
+    // Bulk Add IPs
+    document.getElementById("form-bulk-targets").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const lines = document.getElementById("bulk-lines").value.trim();
+      if (!lines) return;
+      if (state.apiAvailable) {
+        const res = await fetch("/api/targets/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lines })
+        });
+        const data = await res.json();
+        state.targets = [...(data.targets || []), ...state.targets];
+        showToast(`นำเข้าสำเร็จ ${data.added_count} Public IPs`);
+      } else {
+        let count = 0;
+        lines.split(/\r?\n/).forEach(l => {
+          const parts = l.split(",").map(x => x.trim());
+          if (!parts[0]) return;
+          state.targets.unshift({
+            asset_id: `tgt-${Date.now().toString().slice(-4)}-${count}`,
+            public_ip: parts[0],
+            resource_name: parts[1] || `host-${parts[0]}`,
+            owner: parts[2] || "unassigned@company.co.th",
+            cloud_provider: parts[3] || "INET Cloud",
+            account_or_vdc: "manual-import",
+            region: "TH-BKK-IDC3",
+            team: "Infra Ops",
+            firewall_ref: "edge-gw-default"
+          });
+          count++;
+        });
+        showToast(`นำเข้าสำเร็จ ${count} Public IPs`);
+      }
+      document.getElementById("bulk-lines").value = "";
+      renderAll();
+    });
+
+    // Filters
+    ["search-input", "filter-provider", "filter-severity", "filter-status", "filter-drift-only"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderFindings);
+      document.getElementById(id).addEventListener("change", renderFindings);
+    });
+    document.getElementById("btn-toggle-filters").addEventListener("click", () => {
+      const el = document.getElementById("filter-controls");
+      el.classList.toggle("hidden");
+      el.classList.toggle("flex");
+    });
+    document.getElementById("btn-reset-filters").addEventListener("click", () => {
+      document.getElementById("search-input").value = "";
+      document.getElementById("filter-provider").value = "All";
+      document.getElementById("filter-severity").value = "All";
+      document.getElementById("filter-status").value = "OPEN";
+      document.getElementById("filter-drift-only").checked = false;
+      renderFindings();
+    });
+
+    // Detail Drawer Actions
+    document.getElementById("btn-close-detail").addEventListener("click", closeDetail);
+    document.getElementById("detail-overlay").addEventListener("click", (e) => {
+      if (e.target.id === "detail-overlay") closeDetail();
+    });
+    document.getElementById("btn-copy-cli").addEventListener("click", () => {
+      const txt = document.getElementById("d-cli").textContent;
+      navigator.clipboard?.writeText(txt).then(() => showToast("คัดลอกคำสั่ง Remediation แล้ว")).catch(() => showToast("พร้อมคัดลอกคำสั่งแล้ว"));
+    });
+
+    document.getElementById("btn-mark-resolved").addEventListener("click", async () => {
+      const f = state.findings.find(x => x.finding_id === state.selectedFindingId);
+      if (!f) return;
+      if (state.apiAvailable) {
+        await fetch(`/api/findings/${encodeURIComponent(f.finding_id)}/status`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "RESOLVED" })
+        });
+      }
+      f.status = "RESOLVED";
+      f.is_new_drift = false;
+      closeDetail();
+      renderAll();
+      showToast(`เปลี่ยนสถานะ ${f.public_ip}:${f.port} เป็น RESOLVED แล้ว`);
+    });
+
+    document.getElementById("btn-toggle-allow-form").addEventListener("click", () => {
+      document.getElementById("form-allowlist").classList.toggle("hidden");
+    });
+
+    document.getElementById("form-allowlist").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = state.findings.find(x => x.finding_id === state.selectedFindingId);
+      if (!f) return;
+      const entry = {
+        id: `allow-${Date.now().toString().slice(-4)}`,
+        ip: f.public_ip,
+        port: f.port,
+        cloud_provider: f.cloud_provider,
+        reason: document.getElementById("allow-reason").value.trim(),
+        approved_by: document.getElementById("allow-approver").value.trim(),
+        expires_at: document.getElementById("allow-expiry").value
+      };
+      if (state.apiAvailable) {
+        await fetch("/api/allowlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(entry)
+        });
+      }
+      f.status = "ALLOWLISTED";
+      f.is_new_drift = false;
+      state.allowlist.unshift(entry);
+      document.getElementById("allow-reason").value = "";
+      closeDetail();
+      renderAll();
+      showToast(`เพิ่ม ${f.public_ip}:${f.port} เข้า Allowlist แล้ว`);
+    });
+
+    document.getElementById("btn-toggle-add-rule").addEventListener("click", () => {
+      document.getElementById("form-add-rule").classList.toggle("hidden");
+    });
+    document.getElementById("form-add-rule").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const port = parseInt(document.getElementById("rule-port").value, 10);
+      const service = document.getElementById("rule-service").value.trim();
+      const severity = document.getElementById("rule-severity").value;
+      const rule = { port, protocol: "tcp", service, severity, category: "Custom Policy", description: `กำหนดเพิ่มเติมโดยทีม SecOps สำหรับพอร์ต ${port}`, remediation: "จำกัด Source IP หรือปิดพอร์ตนี้บน Firewall" };
+      if (state.apiAvailable) {
+        await fetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rule) });
+      }
+      state.rules = state.rules.filter(r => r.port !== port);
+      state.rules.push(rule);
+      document.getElementById("rule-port").value = "";
+      document.getElementById("rule-service").value = "";
+      document.getElementById("form-add-rule").classList.add("hidden");
+      renderPolicyAndAllowlist();
+      showToast(`บันทึกกติกาพอร์ต ${port}/tcp (${severity}) แล้ว`);
+    });
+
+    // Run Scan Modal
+    document.getElementById("btn-open-scan").addEventListener("click", () => document.getElementById("scan-modal").classList.remove("hidden"));
+    const closeScanModal = () => document.getElementById("scan-modal").classList.add("hidden");
+    document.getElementById("btn-close-scan-modal").addEventListener("click", closeScanModal);
+    document.getElementById("btn-cancel-scan").addEventListener("click", closeScanModal);
+
+    document.getElementById("btn-confirm-scan").addEventListener("click", async () => {
+      const selectedProvs = Array.from(document.querySelectorAll(".scan-prov:checked")).map(i => i.value);
+      if (!selectedProvs.length) return showToast("กรุณาเลือกอย่างน้อย 1 Cloud Provider");
+      const mode = document.getElementById("scan-mode-select").value;
+      closeScanModal();
+
+      if (state.apiAvailable) {
+        showProgressBanner(`กำลังสแกน ${selectedProvs.join(", ")} (${mode})...`);
+        const res = await fetch("/api/scans/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ providers: selectedProvs, mode })
+        });
+        if (res.ok) {
+          await hydrateFromBackendIfAvailable();
+          finishProgressBanner(`สแกนเสร็จสมบูรณ์ (${state.scanId})`);
+        } else {
+          finishProgressBanner("เกิดข้อผิดพลาดระหว่างสแกน");
+        }
+        return;
+      }
+
+      showProgressBanner(`กำลังสแกน ${selectedProvs.join(", ")} ...`);
+      setTimeout(() => {
+        state.scanId = `SCAN-20261222-00${state.scanCounter++}`;
+        renderAll();
+        finishProgressBanner(`สแกนเสร็จสมบูรณ์ (${state.scanId})`);
+      }, 1000);
+    });
+
+    // Export CSV
+    document.getElementById("btn-export-csv").addEventListener("click", () => {
+      const cols = ["finding_id", "severity", "status", "cloud_provider", "region", "account_or_vdc", "resource_name", "public_ip", "port", "service", "owner", "team", "firewall_ref", "changed_by"];
+      const rows = [cols.join(",")].concat(
+        state.findings.map(f => cols.map(c => `"${String(f[c] ?? "").replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cloudport-sentinel-${state.scanId}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("ดาวน์โหลดรายงาน CSV เรียบร้อยแล้ว");
+    });
+
+    async function hydrateFromBackendIfAvailable() {
+      try {
+        const res = await fetch("/api/overview");
+        if (!res.ok) return;
+        const data = await res.json();
+        state.apiAvailable = true;
+        if (data.summary?.scan_id) state.scanId = data.summary.scan_id;
+        if (Array.isArray(data.findings)) state.findings = data.findings;
+        if (Array.isArray(data.targets)) state.targets = data.targets;
+        if (Array.isArray(data.drift_events)) state.drift = data.drift_events;
+        if (Array.isArray(data.allowlist)) state.allowlist = data.allowlist;
+        if (Array.isArray(data.rules)) state.rules = data.rules;
+        if (data.scheduler) state.scheduler = data.scheduler;
+        renderAll();
+      } catch (_) {}
+    }
+
+    renderAll();
+    hydrateFromBackendIfAvailable();
+  </script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+{
+  "version": "1.0",
+  "default_unknown_port_severity": "MEDIUM",
+  "safe_public_ports": [80, 443],
+  "rules": [
+    {
+      "port": 6379,
+      "protocol": "tcp",
+      "service": "Redis",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "Redis exposed to the public internet without VPN/private peering risks full memory read/write and RCE.",
+      "remediation": "Restrict port 6379 to internal VPC/VDC subnet only and enable Redis ACL / requirepass."
+    },
+    {
+      "port": 27017,
+      "protocol": "tcp",
+      "service": "MongoDB",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "MongoDB exposed publicly can lead to unauthorized data dumps or ransomware.",
+      "remediation": "Remove 0.0.0.0/0 inbound rule and bind MongoDB to private interface only."
+    },
+    {
+      "port": 3306,
+      "protocol": "tcp",
+      "service": "MySQL / MariaDB",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "Direct public exposure of MySQL/MariaDB increases brute-force and CVE exploitation risk.",
+      "remediation": "Close public DNAT/Security Group access; connect via Bastion, VPN, or private subnet."
+    },
+    {
+      "port": 5432,
+      "protocol": "tcp",
+      "service": "PostgreSQL",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "Publicly accessible PostgreSQL service exposes organizational data.",
+      "remediation": "Restrict source CIDR to application tier subnet or private VPN."
+    },
+    {
+      "port": 1433,
+      "protocol": "tcp",
+      "service": "Microsoft SQL Server",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "MSSQL exposed to public internet is heavily targeted by automated credential stuffing.",
+      "remediation": "Disable public NAT/Firewall rule for 1433 and route access through internal network."
+    },
+    {
+      "port": 9200,
+      "protocol": "tcp",
+      "service": "Elasticsearch / OpenSearch",
+      "severity": "CRITICAL",
+      "category": "Search / Analytics",
+      "description": "Elasticsearch REST API exposed publicly risks full index exfiltration or deletion.",
+      "remediation": "Restrict port 9200 to internal VPC/VDC CIDR and enforce TLS + authentication."
+    },
+    {
+      "port": 2375,
+      "protocol": "tcp",
+      "service": "Docker Daemon API (Unencrypted)",
+      "severity": "CRITICAL",
+      "category": "Container / Control Plane",
+      "description": "Unauthenticated Docker API allows immediate root-equivalent container escape on the host.",
+      "remediation": "Disable TCP socket 2375 immediately and bind Docker to local Unix socket only."
+    },
+    {
+      "port": 6443,
+      "protocol": "tcp",
+      "service": "Kubernetes API Server",
+      "severity": "HIGH",
+      "category": "Container / Control Plane",
+      "description": "Kubernetes API server reachable from 0.0.0.0/0 expands cluster control-plane attack surface.",
+      "remediation": "Restrict authorized source CIDRs to corporate VPN/office egress IPs or private endpoint."
+    },
+    {
+      "port": 3389,
+      "protocol": "tcp",
+      "service": "RDP (Remote Desktop)",
+      "severity": "CRITICAL",
+      "category": "Remote Access",
+      "description": "Public RDP is one of the top initial-access vectors for ransomware on cloud VMs.",
+      "remediation": "Remove public DNAT/Firewall rule for 3389; require VPN, Bastion, or Zero-Trust proxy."
+    },
+    {
+      "port": 445,
+      "protocol": "tcp",
+      "service": "SMB / CIFS",
+      "severity": "CRITICAL",
+      "category": "File Sharing",
+      "description": "SMB exposed over the public internet is vulnerable to credential relay and lateral movement.",
+      "remediation": "Block TCP 445 on Edge Gateway / Security Group immediately."
+    },
+    {
+      "port": 23,
+      "protocol": "tcp",
+      "service": "Telnet",
+      "severity": "CRITICAL",
+      "category": "Remote Access",
+      "description": "Telnet transmits credentials in cleartext.",
+      "remediation": "Disable Telnet service completely and migrate to SSH over private network."
+    },
+    {
+      "port": 21,
+      "protocol": "tcp",
+      "service": "FTP",
+      "severity": "HIGH",
+      "category": "File Sharing",
+      "description": "Plaintext FTP leaks credentials and file transfers.",
+      "remediation": "Replace with SFTP or private object storage presigned URLs."
+    },
+    {
+      "port": 22,
+      "protocol": "tcp",
+      "service": "SSH",
+      "severity": "HIGH",
+      "category": "Remote Access",
+      "description": "SSH open to 0.0.0.0/0 invites continuous brute-force and zero-day risk.",
+      "remediation": "Restrict source IP to corporate VPN/Bastion or use SSM Session Manager / IAP."
+    },
+    {
+      "port": 5900,
+      "protocol": "tcp",
+      "service": "VNC",
+      "severity": "HIGH",
+      "category": "Remote Access",
+      "description": "VNC remote display exposed publicly often uses weak password authentication.",
+      "remediation": "Disable public port 5900 and tunnel via SSH or VPN."
+    },
+    {
+      "port": 8080,
+      "protocol": "tcp",
+      "service": "HTTP Alt / Admin Console",
+      "severity": "MEDIUM",
+      "category": "Web / Admin",
+      "description": "Alternate HTTP port frequently hosts staging apps, Jenkins, or unencrypted admin consoles.",
+      "remediation": "Place behind HTTPS reverse proxy/WAF or restrict to internal network."
+    },
+    {
+      "port": 9090,
+      "protocol": "tcp",
+      "service": "Prometheus / Cockpit",
+      "severity": "HIGH",
+      "category": "Monitoring / Admin",
+      "description": "Monitoring or management UI exposed publicly leaks internal topology and metrics.",
+      "remediation": "Restrict port 9090 to internal monitoring subnet only."
+    },
+    {
+      "port": 80,
+      "protocol": "tcp",
+      "service": "HTTP",
+      "severity": "LOW",
+      "category": "Web",
+      "description": "Standard public HTTP port. Ensure automatic redirect to HTTPS (443).",
+      "remediation": "Verify 301 redirect to HTTPS and HSTS header."
+    },
+    {
+      "port": 443,
+      "protocol": "tcp",
+      "service": "HTTPS",
+      "severity": "LOW",
+      "category": "Web",
+      "description": "Standard public HTTPS port.",
+      "remediation": "Ensure valid TLS 1.2+ certificate and WAF protection where applicable."
+    }
+  ]
+}

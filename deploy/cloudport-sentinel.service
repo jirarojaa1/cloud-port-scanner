@@ -1,0 +1,16 @@
+[Unit]
+Description=CloudPort Sentinel - Public Cloud Port & Exposure Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/cloud-port-scanner
+ExecStart=/opt/cloud-port-scanner/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=5
+Environment="TZ=Asia/Bangkok"
+
+[Install]
+WantedBy=multi-user.target
