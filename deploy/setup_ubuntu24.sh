@@ -98,11 +98,23 @@ rm -f /etc/nginx/sites-enabled/default
 ln -sf /etc/nginx/sites-available/cloudport-sentinel /etc/nginx/sites-enabled/
 nginx -t
 systemctl enable --now nginx
-systemctl reload nginx
+systemctl restart nginx
 
-sleep 2
+HEALTH_OK=0
+for _ in 1 2 3 4 5 6; do
+  if curl -fsS http://127.0.0.1:8000/api/rules >/dev/null 2>&1; then
+    HEALTH_OK=1
+    break
+  fi
+  sleep 1
+done
+
 systemctl is-active --quiet "${SERVICE_NAME}" && echo "OK: ${SERVICE_NAME} is RUNNING"
-curl -fsS http://127.0.0.1:8000/api/rules >/dev/null && echo "OK: API health check PASSED"
+if [ "${HEALTH_OK}" -eq 1 ]; then
+  echo "OK: API health check PASSED"
+else
+  echo "WARNING: API health check did not respond yet. Check: journalctl -u ${SERVICE_NAME} -n 30"
+fi
 
 VM_IP="$(hostname -I | awk '{print $1}')"
 echo ""

@@ -100,9 +100,12 @@ async def _probe_single_port(
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             banner = ""
             try:
-                # For HTTP-like ports send a minimal HEAD request; otherwise wait briefly for server banner
+                # Minimal read-only protocol probes for HTTP-like and Redis ports
                 if port in (80, 8080, 9090, 9200):
                     writer.write(f"HEAD / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode("ascii"))
+                    await writer.drain()
+                elif port == 6379:
+                    writer.write(b"PING\r\n")
                     await writer.drain()
                 data = await asyncio.wait_for(reader.read(256), timeout=min(0.6, timeout_sec))
                 banner = data.decode("utf-8", errors="replace").strip().replace("\r\n", " | ").replace("\n", " | ")[:160]

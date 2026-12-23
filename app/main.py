@@ -474,7 +474,15 @@ async def execute_scan(req: ScanRequest) -> Dict:
         except ScopeGuardError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        assets_scanned = len(set(target_ips))
+        scanned_set = set(target_ips)
+        assets_scanned = len(scanned_set)
+        # Preserve findings for untouched IPs when doing a targeted single-IP/subset scan
+        if req.custom_targets:
+            for prev in previous_findings:
+                if prev.public_ip not in scanned_set:
+                    findings.append(prev)
+            assets_scanned = max(len(reg_by_ip), len(scanned_set))
+
         for res in open_results:
             asset = reg_by_ip.get(res.ip) or CloudAsset(
                 asset_id=f"custom-{res.ip}",

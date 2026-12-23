@@ -214,6 +214,19 @@ class TestCloudPortSentinel(unittest.TestCase):
                 self.assertTrue(sched["enabled"])
                 self.assertEqual(sched["interval_minutes"], 30)
                 self.assertIsNotNone(sched["next_run_at"])
+
+            # 10. Single-IP live_tcp scan against localhost preserves other IPs' findings
+            live_req = urllib.request.Request(
+                f"{base}/api/scans/run",
+                data=json.dumps({"mode": "live_tcp", "custom_targets": ["127.0.0.1"], "ports": [port]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(live_req, timeout=5) as resp:
+                live_res = json.loads(resp.read().decode("utf-8"))
+                ips_in_findings = {f["public_ip"] for f in live_res["findings"]}
+                self.assertIn("127.0.0.1", ips_in_findings)
+                self.assertGreater(len(ips_in_findings), 1)
         finally:
             server.should_exit = True
             thread.join(timeout=3)
