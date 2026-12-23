@@ -247,6 +247,62 @@ class TestCloudPortSentinel(unittest.TestCase):
             st, del_u = _req(admin, "DELETE", f"{base}/api/users/{viewer_user['user_id']}")
             self.assertEqual(st, 200)
             self.assertEqual(del_u["deleted"], viewer_user["user_id"])
+
+            # 9. High-Scale test: Import /18 (16,382 IPs) in one batch, verify fast pagination & overview
+            t0 = time.perf_counter()
+            st, big = _req(admin, "POST", f"{base}/api/targets", {
+                "public_ip": "10.200.0.0/18",
+                "cloud_provider": "INET Cloud",
+                "tier": "STANDARD",
+                "resource_name": "inet-16k-block",
+            })
+            elapsed = time.perf_counter() - t0
+            self.assertEqual(st, 200)
+            self.assertEqual(big["added_count"], 16382)
+            self.assertLess(elapsed, 5.0, f"Batch insert 16k IPs took too long: {elapsed:.2f}s")
+
+            # Paginated targets query stays fast and bounded
+            st, pg = _req(admin, "GET", f"{base}/api/targets/page?page=2&page_size=50&provider=INET%20Cloud")
+            self.assertEqual(st, 200)
+            self.assertEqual(len(pg["items"]), 50)
+            self.assertGreaterEqual(pg["total"], 16382)
+
+            # Overview stays fast & returns pre-aggregated stats
+            st, ov_big = _req(admin, "GET", f"{base}/api/overview")
+            self.assertEqual(st, 200)
+            self.assertGreaterEqual(ov_big["stats"]["total_targets"], 16382)
+            self.assertLessEqual(len(ov_big["targets"]), 50)
+
+            # Background async_job scan + status polling
+            st, bg = _req(admin, "POST", f"{base}/api/scans/run", {
+                "mode": "live_tcp",
+                "custom_targets": ["127.0.0.1"],
+                "ports": [port],
+                "async_job": True,
+            })
+            self.assertEqual(st, 200)
+            self.assertEqual(bg["status"], "started")
+            job_id = bg["job"]["job_id"]
+
+            final_job = None
+            for _ in range(30):
+                st, job_state = _req(admin, "GET", f"{base}/api/scans/jobs/{job_id}")
+                self.assertEqual(st, 200)
+                if job_state["status"] in ("COMPLETED", "FAILED", "CANCELLED"):
+                    final_job = job_state
+                    break
+                time.sleep(0.1)
+            self.assertIsNotNone(final_job)
+            self.assertEqual(final_job["status"], "COMPLETED")
+
+            # Bearer token auth (without cookies) works cleanly for iPad Safari / API clients
+            bearer_req = urllib.request.Request(
+                f"{base}/api/auth/me",
+                headers={"Authorization": f"Bearer {step2['token']}"},
+            )
+            with urllib.request.urlopen(bearer_req, timeout=3) as resp:
+                me = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(me["username"], "admin")
         finally:
             server.should_exit = True
             thread.join(timeout=3)

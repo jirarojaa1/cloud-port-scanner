@@ -42,6 +42,7 @@ class CloudAsset(BaseModel):
     exposed_rule_cidr: str = "0.0.0.0/0"
     changed_by: Optional[str] = None
     changed_at: Optional[str] = None
+    tier: str = "STANDARD"  # CRITICAL or STANDARD
     tags: Dict[str, str] = Field(default_factory=dict)
 
 
@@ -107,7 +108,7 @@ class PortFinding(BaseModel):
 class DriftEvent(BaseModel):
     event_id: str
     scan_id: str
-    event_type: str  # PORT_OPENED, PORT_CLOSED, STATUS_CHANGED
+    event_type: str
     cloud_provider: str
     resource_name: str
     public_ip: str
@@ -121,12 +122,16 @@ class DriftEvent(BaseModel):
 
 
 class ScanRequest(BaseModel):
-    providers: List[str] = Field(default_factory=lambda: ["INET Cloud", "AWS", "GCP", "Azure"])
+    providers: List[str] = Field(default_factory=lambda: ["INET Cloud", "AWS", "GCP", "Azure", "Custom"])
     custom_targets: List[str] = Field(default_factory=list)
     ports: Optional[List[int]] = None
     mode: str = "demo"  # "demo" or "live_tcp"
-    rate_limit_concurrency: int = 50
-    timeout_sec: float = 1.5
+    target_tier: str = "ALL"  # "ALL", "CRITICAL", "STANDARD"
+    rate_limit_concurrency: int = 200
+    rate_pps: int = 1500
+    chunk_size: int = 1000
+    timeout_sec: float = 1.2
+    async_job: bool = False
 
 
 class ScanSummary(BaseModel):
@@ -145,6 +150,24 @@ class ScanSummary(BaseModel):
     exposure_score: int
 
 
+class ScanJobStatus(BaseModel):
+    job_id: str
+    status: str  # QUEUED, RUNNING, COMPLETED, CANCELLED, FAILED
+    stage: str = "INITIALIZING"
+    mode: str = "live_tcp"
+    engine_used: str = "async_chunked_pool"
+    providers: List[str] = Field(default_factory=list)
+    target_tier: str = "ALL"
+    total_targets: int = 0
+    processed_targets: int = 0
+    open_ports_found: int = 0
+    rate_pps: int = 1500
+    started_at: str
+    completed_at: Optional[str] = None
+    scan_id: Optional[str] = None
+    error: Optional[str] = None
+
+
 class CreateTargetRequest(BaseModel):
     public_ip: str
     cloud_provider: CloudProvider = CloudProvider.INET_CLOUD
@@ -155,6 +178,7 @@ class CreateTargetRequest(BaseModel):
     owner: str = "unassigned@company.co.th"
     team: str = "Infra Ops"
     firewall_ref: str = "edge-gw-default"
+    tier: str = "STANDARD"
 
 
 class BulkTargetsRequest(BaseModel):
@@ -163,12 +187,18 @@ class BulkTargetsRequest(BaseModel):
     default_owner: str = "unassigned@company.co.th"
     default_team: str = "Infra Ops"
     default_region: str = "TH-BKK-IDC3"
+    default_tier: str = "STANDARD"
 
 
 class SchedulerConfig(BaseModel):
     enabled: bool = True
     interval_minutes: int = Field(default=60, ge=5, le=1440)
-    mode: str = "live_tcp"  # "live_tcp" or "demo"
+    mode: str = "live_tcp"
+    target_tier: str = "ALL"  # ALL or CRITICAL
+    rate_pps: int = Field(default=1500, ge=100, le=20000)
+    concurrency: int = Field(default=200, ge=10, le=500)
+    timeout_sec: float = Field(default=1.2, ge=0.3, le=5.0)
+    chunk_size: int = Field(default=1000, ge=50, le=5000)
     last_run_at: Optional[str] = None
     next_run_at: Optional[str] = None
 
@@ -227,6 +257,3 @@ class UpdateUserRequest(BaseModel):
     is_active: Optional[bool] = None
     new_password: Optional[str] = Field(default=None, min_length=8, max_length=128)
     reset_2fa: bool = False
-
-
-

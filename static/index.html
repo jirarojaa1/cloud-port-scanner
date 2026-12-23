@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CloudPort Sentinel — Public Cloud Port &amp; Exposure Monitor</title>
+  <title>CloudPort Sentinel v3 — High-Scale Public Cloud Port Monitor</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -45,35 +45,12 @@
       }
     }
     * { box-sizing: border-box; }
-    .tab-btn[aria-selected="true"] {
-      color: var(--foreground);
-      border-bottom-color: var(--primary);
-      font-weight: 600;
-    }
-    .tab-btn[aria-selected="false"] {
-      color: var(--muted-foreground);
-      border-bottom-color: transparent;
-    }
-    .sev-CRITICAL {
-      background: color-mix(in srgb, var(--error) 16%, transparent);
-      color: var(--error);
-      border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
-    }
-    .sev-HIGH {
-      background: color-mix(in srgb, var(--warning) 18%, transparent);
-      color: var(--warning);
-      border: 1px solid color-mix(in srgb, var(--warning) 38%, transparent);
-    }
-    .sev-MEDIUM {
-      background: color-mix(in srgb, var(--chart-3) 16%, transparent);
-      color: var(--chart-3);
-      border: 1px solid color-mix(in srgb, var(--chart-3) 35%, transparent);
-    }
-    .sev-LOW {
-      background: color-mix(in srgb, var(--success) 15%, transparent);
-      color: var(--success);
-      border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
-    }
+    .tab-btn[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; }
+    .tab-btn[aria-selected="false"] { color: var(--muted-foreground); border-bottom-color: transparent; }
+    .sev-CRITICAL { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); border: 1px solid color-mix(in srgb, var(--error) 35%, transparent); }
+    .sev-HIGH { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 38%, transparent); }
+    .sev-MEDIUM { background: color-mix(in srgb, var(--chart-3) 16%, transparent); color: var(--chart-3); border: 1px solid color-mix(in srgb, var(--chart-3) 35%, transparent); }
+    .sev-LOW { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 32%, transparent); }
     .provider-inet { background: color-mix(in srgb, var(--chart-1) 15%, transparent); color: var(--chart-1); }
     .provider-aws { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
     .provider-gcp { background: color-mix(in srgb, var(--chart-2) 15%, transparent); color: var(--chart-2); }
@@ -100,18 +77,17 @@
           </svg>
         </div>
         <div>
-          <h1 class="text-lg font-semibold tracking-tight">CloudPort Sentinel</h1>
-          <p class="text-xs text-[var(--muted-foreground)]">Public Cloud Port &amp; Exposure Risk Monitor</p>
+          <h1 class="text-lg font-semibold tracking-tight">CloudPort Sentinel v3</h1>
+          <p class="text-xs text-[var(--muted-foreground)]">High-Scale Public Cloud Port &amp; Exposure Monitor</p>
         </div>
       </div>
 
       <div id="auth-error" class="hidden rounded-lg p-3 text-xs sev-CRITICAL"></div>
 
-      <!-- Step 1: Username & Password -->
       <form id="form-login" class="space-y-3.5 text-xs">
         <div>
           <label for="login-username" class="block font-medium mb-1">ชื่อผู้ใช้ (Username)</label>
-          <input id="login-username" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="admin" class="w-full px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-sm focus:outline-none focus:border-[var(--primary)]" />
+          <input id="login-username" type="text" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="admin" class="w-full px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-sm focus:outline-none focus:border-[var(--primary)]" />
         </div>
         <div>
           <label for="login-password" class="block font-medium mb-1">รหัสผ่าน (Password)</label>
@@ -122,29 +98,23 @@
         </button>
       </form>
 
-      <!-- Step 2: 2FA TOTP Verification -->
       <form id="form-2fa-verify" class="hidden space-y-4 text-xs">
         <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 space-y-1">
           <div class="font-semibold text-[var(--foreground)]">ยืนยันตัวตน 2 ขั้นตอน (2FA)</div>
-          <p class="text-[var(--muted-foreground)]">เปิดแอป Authenticator (Google / Microsoft Authenticator) แล้วกรอกรหัส 6 หลักสำหรับบัญชี <strong id="mfa-user-label"></strong></p>
+          <p class="text-[var(--muted-foreground)]">เปิดแอป Authenticator แล้วกรอกรหัส 6 หลักสำหรับบัญชี <strong id="mfa-user-label"></strong></p>
         </div>
         <div>
           <label for="mfa-code" class="block font-medium mb-1">รหัส 6 หลัก (One-Time Code)</label>
           <input id="mfa-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="000000" class="w-full px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-center font-mono text-lg tracking-widest focus:outline-none focus:border-[var(--primary)]" />
         </div>
         <div class="flex gap-2">
-          <button id="btn-back-login" type="button" class="px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs cursor-pointer">
-            ย้อนกลับ
-          </button>
-          <button type="submit" class="flex-1 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90 cursor-pointer">
-            ยืนยันรหัส 2FA
-          </button>
+          <button id="btn-back-login" type="button" class="px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs cursor-pointer">ย้อนกลับ</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90 cursor-pointer">ยืนยันรหัส 2FA</button>
         </div>
       </form>
 
       <div id="preview-login-hint" class="hidden rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 text-xs text-[var(--muted-foreground)] space-y-1.5">
         <div class="font-medium text-[var(--foreground)]">โหมดทดลองใช้งาน (Preview Mode)</div>
-        <div>• Admin: <code>admin</code> / รหัสใดก็ได้ &nbsp;|&nbsp; Viewer: <code>viewer</code> / รหัสใดก็ได้</div>
         <div class="flex gap-2 pt-1">
           <button id="btn-demo-admin" type="button" class="px-2.5 py-1 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">เข้าแบบ Admin</button>
           <button id="btn-demo-viewer" type="button" class="px-2.5 py-1 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">เข้าแบบ Viewer</button>
@@ -167,60 +137,55 @@
             </svg>
           </div>
           <h1 class="text-lg sm:text-xl font-semibold tracking-tight truncate">CloudPort Sentinel</h1>
-          <span id="last-scan-chip" class="text-xs px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] font-mono">Scan: -</span>
+          <span id="engine-chip" class="text-xs px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--border)] font-mono text-[var(--chart-1)]">Engine: 2-Stage High-Scale</span>
           <button id="polling-status-chip" type="button" class="text-xs px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--border)] text-[var(--success)] font-medium hover:border-[var(--primary)] cursor-pointer">
             ● Auto-Scan: ทุก 60 นาที
           </button>
         </div>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-1">
-          Public Cloud Port &amp; Exposure Monitor (INET Cloud · AWS · GCP · Azure)
+          High-Scale Public Cloud Exposure Monitor (10,000+ IPs · INET Cloud · AWS · GCP · Azure)
         </p>
       </div>
 
       <div class="flex items-center gap-2 shrink-0 flex-wrap">
-        <!-- Logged-in user badge -->
         <button id="btn-user-profile" type="button" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center gap-1.5 hover:border-[var(--primary)] cursor-pointer">
           <span id="hdr-username" class="font-medium">admin</span>
           <span id="hdr-role" class="px-1.5 py-0.5 rounded text-xs font-semibold provider-inet">ADMIN</span>
           <span id="hdr-2fa" class="px-1.5 py-0.5 rounded text-xs sev-HIGH">2FA OFF</span>
         </button>
 
-        <button id="btn-quick-add-ip" type="button" class="admin-only text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">
-          + เพิ่ม Public IP
-        </button>
-        <button id="btn-export-csv" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-85 transition cursor-pointer">
-          Export CSV
-        </button>
-        <button id="btn-open-scan" type="button" class="admin-only text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
-          เริ่มสแกนใหม่
-        </button>
-        <button id="btn-logout" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--error)] transition cursor-pointer">
-          ออกจากระบบ
-        </button>
+        <button id="btn-quick-add-ip" type="button" class="admin-only text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition cursor-pointer">+ เพิ่ม IP / CIDR</button>
+        <button id="btn-export-csv" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">Export CSV</button>
+        <button id="btn-open-scan" type="button" class="admin-only text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">เริ่มสแกนใหม่</button>
+        <button id="btn-logout" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--error)] transition cursor-pointer">ออกจากระบบ</button>
       </div>
     </header>
 
-    <!-- Security Recommendation Banner (when must_change_password or 2FA off) -->
+    <!-- Security Recommendation Banner -->
     <div id="security-nudge" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
       <div class="flex items-center gap-2">
         <span class="px-2 py-0.5 rounded font-semibold sev-HIGH">SECURITY</span>
-        <span id="security-nudge-text">แนะนำให้เปลี่ยนรหัสผ่านเริ่มต้นและเปิดใช้งาน 2FA (Authenticator) เพื่อความปลอดภัยของบัญชีคุณ</span>
+        <span id="security-nudge-text">แนะนำให้เปลี่ยนรหัสผ่านเริ่มต้นและเปิดใช้งาน 2FA (Authenticator)</span>
       </div>
-      <button id="btn-go-security" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] shrink-0 cursor-pointer">
-        ตั้งค่า 2FA &amp; รหัสผ่าน
-      </button>
+      <button id="btn-go-security" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] shrink-0 cursor-pointer">ตั้งค่า 2FA &amp; รหัสผ่าน</button>
     </div>
 
-    <!-- Viewer Read-Only Banner -->
-    <div id="viewer-banner" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] px-4 py-2.5 text-xs text-[var(--muted-foreground)] flex items-center justify-between gap-2">
-      <span>คุณกำลังใช้งานในสิทธิ์ <strong class="text-[var(--foreground)]">Viewer (อ่านอย่างเดียว)</strong> — สามารถดูรายงาน, กรองข้อมูล, Export CSV และตั้งค่า 2FA/รหัสผ่านของตนเองได้</span>
+    <!-- Viewer Banner -->
+    <div id="viewer-banner" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] px-4 py-2.5 text-xs text-[var(--muted-foreground)]">
+      คุณกำลังใช้งานในสิทธิ์ <strong class="text-[var(--foreground)]">Viewer (อ่านอย่างเดียว)</strong> — สามารถดูรายงาน, กรองข้อมูล, Export CSV และตั้งค่า 2FA/รหัสผ่านของตนเองได้
     </div>
 
-    <!-- Live Scan Progress Banner -->
-    <div id="scan-banner" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2">
-      <div class="flex items-center justify-between gap-3 text-xs">
-        <span id="scan-status-text" class="font-medium text-[var(--foreground)]">กำลังสแกน...</span>
-        <span id="scan-pct" class="font-mono text-[var(--muted-foreground)] tabular-nums">0%</span>
+    <!-- Live Background Scan Job Progress Banner -->
+    <div id="scan-banner" class="hidden rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <span id="scan-stage-badge" class="px-2 py-0.5 rounded font-semibold provider-inet">RUNNING</span>
+          <span id="scan-status-text" class="font-medium text-[var(--foreground)]">กำลังสแกน...</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="scan-pct" class="font-mono text-[var(--muted-foreground)] tabular-nums">0%</span>
+          <button id="btn-cancel-job" type="button" class="admin-only hidden text-xs px-2.5 py-1 rounded sev-CRITICAL cursor-pointer">หยุดสแกน</button>
+        </div>
       </div>
       <div class="w-full h-2 rounded-full bg-[var(--background)] overflow-hidden border border-[var(--border)]">
         <div id="scan-bar" class="h-full bg-[var(--primary)] transition-all duration-300" style="width: 0%"></div>
@@ -260,9 +225,9 @@
         </div>
         <div class="mt-2 flex items-baseline gap-2">
           <span id="kpi-assets" class="text-2xl sm:text-3xl font-semibold tabular-nums">0</span>
-          <span id="kpi-providers-sub" class="text-xs text-[var(--muted-foreground)]">4 Clouds</span>
+          <span id="kpi-tier-sub" class="text-xs text-[var(--muted-foreground)]">0 Critical Tier</span>
         </div>
-        <p class="text-xs text-[var(--muted-foreground)] mt-1">INET Cloud, AWS, GCP, Azure</p>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">รองรับ CIDR สูงสุด /16 (65,534 IPs)</p>
       </div>
 
       <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4">
@@ -284,7 +249,7 @@
         พอร์ตที่เปิดเสี่ยง (<span id="tab-count-exposures">0</span>)
       </button>
       <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="targets">
-        จัดการ Public IP &amp; Polling (<span id="tab-count-targets">0</span>)
+        จัดการ Public IP &amp; High-Scale (<span id="tab-count-targets">0</span>)
       </button>
       <button class="tab-btn text-xs sm:text-sm px-3 sm:px-4 py-2.5 border-b-2 transition cursor-pointer" role="tab" aria-selected="false" data-tab="drift">
         ประวัติ Drift (<span id="tab-count-drift">0</span>)
@@ -318,7 +283,7 @@
 
       <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3 sm:p-4 space-y-3">
         <div class="flex items-center gap-2">
-          <input id="search-input" type="text" placeholder="ค้นหา IP, พอร์ต, ชื่อเครื่อง, ผู้รับผิดชอบ, Firewall..." class="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
+          <input id="search-input" type="text" placeholder="ค้นหา IP, พอร์ต, ชื่อเครื่อง, ผู้รับผิดชอบ, Firewall (Server-side search)..." class="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
           <button id="btn-toggle-filters" type="button" class="sm:hidden text-xs px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] shrink-0 cursor-pointer">ตัวกรอง</button>
         </div>
         <div id="filter-controls" class="hidden sm:flex flex-wrap items-center gap-2 pt-1">
@@ -369,59 +334,79 @@
         </div>
         <div id="findings-mobile" class="md:hidden divide-y divide-[var(--border)]"></div>
         <div id="findings-empty" class="hidden p-8 text-center text-xs sm:text-sm text-[var(--muted-foreground)]">ไม่พบรายการที่ตรงกับเงื่อนไขการกรอง</div>
+
+        <!-- Server-Side Findings Pagination -->
+        <div class="px-4 py-3 border-t border-[var(--border)] flex items-center justify-between gap-2 text-xs">
+          <span id="findings-page-info" class="text-[var(--muted-foreground)] font-mono">หน้า 1 / 1 (0 รายการ)</span>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-f-prev" type="button" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] disabled:opacity-40 cursor-pointer">← ก่อนหน้า</button>
+            <button id="btn-f-next" type="button" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] disabled:opacity-40 cursor-pointer">ถัดไป →</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- TAB 2: TARGETS & POLLING -->
+    <!-- TAB 2: HIGH-SCALE TARGETS & POLLING -->
     <div id="panel-targets" class="hidden space-y-4">
-      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
+      <!-- Engine & Auto-Scan High-Scale Tuning Card -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
-            <h2 class="text-sm font-semibold">ตั้งเวลา Polling Scan อัตโนมัติ (Auto-Scan Scheduler)</h2>
-            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">สแกน Public IP ทั้งหมดอัตโนมัติตามรอบเวลาที่กำหนด (ปรับตั้งค่าได้เฉพาะ Admin)</p>
+            <h2 class="text-sm font-semibold">High-Scale Engine &amp; Auto-Scan Polling (รองรับ 10,000+ IPs)</h2>
+            <p id="cap-details" class="text-xs text-[var(--muted-foreground)] mt-0.5">SQLite WAL + Chunked Worker Pool + 2-Stage Discovery</p>
           </div>
           <span id="sched-next-run" class="text-xs font-mono text-[var(--muted-foreground)]"></span>
         </div>
 
-        <form id="form-scheduler" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end text-xs pt-1">
+        <form id="form-scheduler" class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end text-xs">
           <label class="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
             <input id="sched-enabled" type="checkbox" checked class="admin-input accent-[var(--primary)]" />
-            <span class="font-medium">เปิดใช้งาน Auto-Scan</span>
+            <span class="font-medium">เปิด Auto-Scan</span>
           </label>
           <div>
-            <label for="sched-interval" class="block text-[var(--muted-foreground)] mb-1">ความถี่ (Polling Interval)</label>
+            <label for="sched-interval" class="block text-[var(--muted-foreground)] mb-1">รอบ Polling</label>
             <select id="sched-interval" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
               <option value="15">ทุก 15 นาที</option>
               <option value="30">ทุก 30 นาที</option>
-              <option value="60" selected>ทุก 60 นาที (แนะนำ)</option>
+              <option value="60" selected>ทุก 60 นาที</option>
               <option value="120">ทุก 2 ชั่วโมง</option>
-              <option value="240">ทุก 4 ชั่วโมง</option>
+              <option value="240">ทุก 4 ชั่วโมง (แนะนำ 10k+)</option>
+              <option value="360">ทุก 6 ชั่วโมง</option>
               <option value="1440">วันละ 1 ครั้ง</option>
             </select>
           </div>
           <div>
-            <label for="sched-mode" class="block text-[var(--muted-foreground)] mb-1">โหมดการสแกน</label>
-            <select id="sched-mode" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
-              <option value="live_tcp">Live TCP + Banner Scan</option>
-              <option value="demo">Demo Dataset Mode</option>
+            <label for="sched-tier" class="block text-[var(--muted-foreground)] mb-1">กลุ่มเป้าหมาย (Tier)</label>
+            <select id="sched-tier" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="ALL">ALL (ทุก IP)</option>
+              <option value="CRITICAL">CRITICAL เท่านั้น</option>
             </select>
           </div>
+          <div>
+            <label for="sched-rate" class="block text-[var(--muted-foreground)] mb-1">Rate (pps / naabu)</label>
+            <input id="sched-rate" type="number" min="100" max="20000" value="1500" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+          </div>
+          <div>
+            <label for="sched-conc" class="block text-[var(--muted-foreground)] mb-1">Concurrency</label>
+            <input id="sched-conc" type="number" min="10" max="500" value="200" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+          </div>
           <button type="submit" class="admin-only px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
-            บันทึกรอบเวลา
+            บันทึกการตั้งค่า
           </button>
         </form>
       </div>
 
+      <!-- Add Single / CIDR (up to /16) & Bulk Paste -->
       <div class="admin-only grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
           <div>
-            <h2 class="text-sm font-semibold">+ เพิ่ม Public IP หรือ CIDR เอง</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">รองรับ IP เดี่ยวหรือ CIDR สูงสุด <code>/24</code></p>
+            <h2 class="text-sm font-semibold">+ เพิ่ม Public IP หรือ CIDR (สูงสุด /16 = 65,534 IPs)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">ระบบเพิ่มแบบ Batch SQLite Transaction เร็วระดับมิลลิวินาที</p>
           </div>
           <form id="form-add-target" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div class="sm:col-span-2">
               <label for="t-ip" class="block text-[var(--muted-foreground)] mb-1">Public IP / CIDR *</label>
-              <input id="t-ip" type="text" required placeholder="เช่น 203.154.82.55 หรือ 203.154.82.40/29" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono" />
+              <input id="t-ip" type="text" required placeholder="เช่น 203.154.82.55 หรือ 203.154.0.0/20" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
             </div>
             <div>
               <label for="t-provider" class="block text-[var(--muted-foreground)] mb-1">Cloud Provider</label>
@@ -434,62 +419,86 @@
               </select>
             </div>
             <div>
-              <label for="t-name" class="block text-[var(--muted-foreground)] mb-1">ชื่อเครื่อง / Resource</label>
-              <input id="t-name" type="text" placeholder="เช่น erp-api-gw-02" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+              <label for="t-tier" class="block text-[var(--muted-foreground)] mb-1">ระดับความสำคัญ (Tier)</label>
+              <select id="t-tier" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+                <option value="CRITICAL">CRITICAL (สแกนถี่)</option>
+                <option value="STANDARD" selected>STANDARD (สแกนรอบปกติ)</option>
+              </select>
+            </div>
+            <div>
+              <label for="t-name" class="block text-[var(--muted-foreground)] mb-1">ชื่อเครื่อง / Prefix</label>
+              <input id="t-name" type="text" placeholder="เช่น erp-prod-block" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+            </div>
+            <div>
+              <label for="t-owner" class="block text-[var(--muted-foreground)] mb-1">Owner Email</label>
+              <input id="t-owner" type="text" placeholder="owner@company.co.th" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
             </div>
             <div>
               <label for="t-vdc" class="block text-[var(--muted-foreground)] mb-1">VDC / Account</label>
-              <input id="t-vdc" type="text" value="vdc-prod-inet" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
-            </div>
-            <div>
-              <label for="t-region" class="block text-[var(--muted-foreground)] mb-1">Region / IDC</label>
-              <input id="t-region" type="text" value="TH-BKK-IDC3" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
-            </div>
-            <div>
-              <label for="t-owner" class="block text-[var(--muted-foreground)] mb-1">ผู้รับผิดชอบ (Owner)</label>
-              <input id="t-owner" type="text" placeholder="owner@company.co.th" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+              <input id="t-vdc" type="text" value="vdc-prod-inet" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
             </div>
             <div>
               <label for="t-fw" class="block text-[var(--muted-foreground)] mb-1">Edge Gateway / SG</label>
-              <input id="t-fw" type="text" placeholder="edge-gw-bkk-01" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono" />
+              <input id="t-fw" type="text" placeholder="edge-gw-bkk-01" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
             </div>
             <div class="sm:col-span-2 pt-1">
-              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">เพิ่ม Public IP เข้าระบบติดตาม</button>
+              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">เพิ่ม Public IP / CIDR เข้าระบบ</button>
             </div>
           </form>
         </div>
 
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 flex flex-col justify-between space-y-3">
           <div class="space-y-2">
-            <h2 class="text-sm font-semibold">นำเข้าหลาย IP พร้อมกัน (Bulk Paste / CSV)</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">รูปแบบ <code>IP</code> หรือ <code>IP,ชื่อเครื่อง,Owner,Provider</code></p>
+            <h2 class="text-sm font-semibold">นำเข้าหลาย IP / CIDR พร้อมกัน (Bulk Paste / CSV)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">รูปแบบ <code>IP/CIDR,ชื่อเครื่อง,Owner,Provider,CRITICAL|STANDARD</code></p>
             <form id="form-bulk-targets" class="space-y-2.5 text-xs">
-              <textarea id="bulk-lines" rows="6" placeholder="203.154.82.61,inet-web-01,somchai@company.co.th,INET Cloud&#10;43.208.114.99,aws-bastion,kittipong@company.co.th,AWS" class="w-full p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] font-mono text-xs"></textarea>
-              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-medium hover:border-[var(--primary)] cursor-pointer">นำเข้า Public IP ทั้งหมด</button>
+              <textarea id="bulk-lines" rows="7" placeholder="203.154.82.0/24,inet-dmz,somchai@company.co.th,INET Cloud,CRITICAL&#10;203.154.90.0/22,inet-pool,infra@company.co.th,INET Cloud,STANDARD" class="w-full p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-xs"></textarea>
+              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-medium hover:border-[var(--primary)] cursor-pointer">นำเข้าทั้งหมด (Batch Insert)</button>
             </form>
           </div>
         </div>
       </div>
 
+      <!-- Paginated Targets Table -->
       <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
-        <div class="p-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold">รายการ Public IP ที่กำลังติดตามทั้งหมด</h3>
-          <span id="targets-total-label" class="text-xs text-[var(--muted-foreground)] font-mono">0 IPs</span>
+        <div class="p-3 sm:p-4 border-b border-[var(--border)] flex flex-wrap items-center gap-2">
+          <input id="target-search" type="text" placeholder="ค้นหา IP, ชื่อเครื่อง, Owner ในรายการ Targets..." class="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+          <select id="target-filter-prov" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="All">Cloud: ทั้งหมด</option>
+            <option value="INET Cloud">INET Cloud</option>
+            <option value="AWS">AWS</option>
+            <option value="GCP">GCP</option>
+            <option value="Azure">Azure</option>
+            <option value="Custom">Custom</option>
+          </select>
+          <select id="target-filter-tier" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="ALL">Tier: ทั้งหมด</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="STANDARD">STANDARD</option>
+          </select>
+          <span id="targets-total-label" class="text-xs text-[var(--muted-foreground)] font-mono ml-auto">0 IPs</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
               <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
                 <th class="py-2.5 px-4 font-medium">Public IP</th>
+                <th class="py-2.5 px-4 font-medium">Tier</th>
                 <th class="py-2.5 px-4 font-medium">Cloud / Region</th>
                 <th class="py-2.5 px-4 font-medium">Resource / VDC</th>
-                <th class="py-2.5 px-4 font-medium">Owner / Team</th>
-                <th class="py-2.5 px-4 font-medium">Firewall / Edge GW</th>
+                <th class="py-2.5 px-4 font-medium">Owner / Firewall</th>
                 <th class="py-2.5 px-4 font-medium text-right">จัดการ</th>
               </tr>
             </thead>
             <tbody id="targets-tbody" class="divide-y divide-[var(--border)]"></tbody>
           </table>
+        </div>
+        <div class="px-4 py-3 border-t border-[var(--border)] flex items-center justify-between gap-2 text-xs">
+          <span id="targets-page-info" class="text-[var(--muted-foreground)] font-mono">หน้า 1 / 1 (0 IPs)</span>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-t-prev" type="button" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] disabled:opacity-40 cursor-pointer">← ก่อนหน้า</button>
+            <button id="btn-t-next" type="button" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] disabled:opacity-40 cursor-pointer">ถัดไป →</button>
+          </div>
         </div>
       </div>
     </div>
@@ -517,8 +526,8 @@
             <button id="btn-toggle-add-rule" type="button" class="admin-only text-xs px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">+ เพิ่มกติกาพอร์ต</button>
           </div>
           <form id="form-add-rule" class="hidden p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-            <input id="rule-port" type="number" min="1" max="65535" required placeholder="Port (เช่น 5601)" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
-            <input id="rule-service" type="text" required placeholder="Service (เช่น Kibana)" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" />
+            <input id="rule-port" type="number" min="1" max="65535" required placeholder="Port (เช่น 5601)" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
+            <input id="rule-service" type="text" required placeholder="Service (เช่น Kibana)" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
             <select id="rule-severity" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">
               <option value="CRITICAL">CRITICAL</option>
               <option value="HIGH">HIGH</option>
@@ -552,35 +561,29 @@
       </div>
     </div>
 
-    <!-- TAB 5: USERS, ROLES & 2FA -->
+    <!-- TAB 5: USERS & 2FA -->
     <div id="panel-users" class="hidden space-y-4">
-      <!-- My Account: 2FA + Change Password -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <!-- 2FA Setup / Status Card -->
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-4">
           <div class="flex items-start justify-between gap-2">
             <div>
               <h2 class="text-sm font-semibold">Two-Factor Authentication (2FA / Authenticator)</h2>
-              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">ใช้ร่วมกับ Google Authenticator, Microsoft Authenticator, Authy หรือ Apple Passwords</p>
+              <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Google Authenticator, Microsoft Authenticator, Authy, Apple Passwords</p>
             </div>
             <span id="my-2fa-badge" class="text-xs font-semibold px-2 py-0.5 rounded sev-HIGH shrink-0">ปิดอยู่</span>
           </div>
 
-          <!-- When 2FA is OFF -->
           <div id="box-2fa-off" class="space-y-3 text-xs">
-            <button id="btn-start-2fa" type="button" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
-              สร้าง QR Code เพื่อเปิดใช้งาน 2FA
-            </button>
-
+            <button id="btn-start-2fa" type="button" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">สร้าง QR Code เพื่อเปิดใช้งาน 2FA</button>
             <div id="box-2fa-setup" class="hidden rounded-xl bg-[var(--background)] border border-[var(--border)] p-4 space-y-3">
-              <div class="font-medium text-[var(--foreground)]">1. สแกน QR Code ด้วยแอป Authenticator บนมือถือของคุณ</div>
+              <div class="font-medium">1. สแกน QR Code ด้วยแอป Authenticator บนมือถือ</div>
               <div class="flex flex-col sm:flex-row items-center gap-4">
                 <div id="qr-container" class="qr-box p-2 rounded-xl bg-white shrink-0"></div>
                 <div class="space-y-2 min-w-0 w-full">
-                  <div class="text-[var(--muted-foreground)]">หรือกรอกรหัส Setup Key ด้วยตนเอง:</div>
+                  <div class="text-[var(--muted-foreground)]">หรือกรอก Setup Key ด้วยตนเอง:</div>
                   <div id="totp-secret-text" class="font-mono text-xs p-2 rounded bg-[var(--card)] border border-[var(--border)] break-all select-all"></div>
                   <form id="form-enable-2fa" class="space-y-2 pt-1">
-                    <label for="setup-totp-code" class="block font-medium text-[var(--foreground)]">2. กรอกรหัส 6 หลักที่ขึ้นบนแอปเพื่อยืนยัน</label>
+                    <label for="setup-totp-code" class="block font-medium">2. กรอกรหัส 6 หลักเพื่อยืนยัน</label>
                     <div class="flex gap-2">
                       <input id="setup-totp-code" type="text" inputmode="numeric" maxlength="6" required placeholder="123456" class="flex-1 px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] font-mono tracking-widest text-center" />
                       <button type="submit" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer shrink-0">ยืนยันเปิด 2FA</button>
@@ -591,11 +594,8 @@
             </div>
           </div>
 
-          <!-- When 2FA is ON -->
           <div id="box-2fa-on" class="hidden space-y-3 text-xs">
-            <div class="rounded-lg p-3 sev-LOW">
-              บัญชี <strong id="my-2fa-user"></strong> เปิดใช้งาน 2FA เรียบร้อยแล้ว การล็อกอินครั้งถัดไปจะต้องกรอกรหัส 6 หลักจากแอป Authenticator
-            </div>
+            <div class="rounded-lg p-3 sev-LOW">บัญชี <strong id="my-2fa-user"></strong> เปิดใช้งาน 2FA เรียบร้อยแล้ว</div>
             <button id="btn-toggle-disable-2fa" type="button" class="text-xs text-[var(--error)] hover:underline cursor-pointer">ปิดการใช้งาน 2FA</button>
             <form id="form-disable-2fa" class="hidden rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 space-y-2">
               <input id="dis-2fa-pass" type="password" required placeholder="รหัสผ่านปัจจุบัน" class="w-full px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
@@ -605,70 +605,38 @@
           </div>
         </div>
 
-        <!-- Change Password Card -->
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
           <div>
             <h2 class="text-sm font-semibold">เปลี่ยนรหัสผ่านของฉัน (Change Password)</h2>
-            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร</p>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร</p>
           </div>
           <form id="form-change-password" class="space-y-2.5 text-xs">
-            <div>
-              <label for="cp-current" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเดิม</label>
-              <input id="cp-current" type="password" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
-            </div>
-            <div>
-              <label for="cp-new" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)</label>
-              <input id="cp-new" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
-            </div>
-            <div>
-              <label for="cp-confirm" class="block text-[var(--muted-foreground)] mb-1">ยืนยันรหัสผ่านใหม่</label>
-              <input id="cp-confirm" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
-            </div>
-            <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
-              บันทึกรหัสผ่านใหม่
-            </button>
+            <div><label for="cp-current" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเดิม</label><input id="cp-current" type="password" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="cp-new" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านใหม่</label><input id="cp-new" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="cp-confirm" class="block text-[var(--muted-foreground)] mb-1">ยืนยันรหัสผ่านใหม่</label><input id="cp-confirm" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">บันทึกรหัสผ่านใหม่</button>
           </form>
         </div>
       </div>
 
-      <!-- Admin-Only User Management Panel -->
       <div id="admin-users-section" class="admin-only space-y-4">
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
           <div>
             <h2 class="text-sm font-semibold">+ เพิ่มผู้ใช้งานใหม่ (Admin Only)</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">
-              <strong>Admin</strong> จัดการ IP, รันสแกน, แก้ Allowlist/Rules และจัดการผู้ใช้ได้ทั้งหมด · <strong>Viewer</strong> ดู Dashboard และ Export CSV ได้อย่างเดียว
-            </p>
+            <p class="text-xs text-[var(--muted-foreground)]"><strong>Admin</strong> จัดการระบบทั้งหมด · <strong>Viewer</strong> อ่านอย่างเดียวและ Export CSV</p>
           </div>
           <form id="form-create-user" class="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs items-end">
-            <div>
-              <label for="nu-username" class="block text-[var(--muted-foreground)] mb-1">Username *</label>
-              <input id="nu-username" type="text" required minlength="3" placeholder="เช่น somchai" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
-            </div>
-            <div>
-              <label for="nu-display" class="block text-[var(--muted-foreground)] mb-1">ชื่อ-นามสกุล / ทีม</label>
-              <input id="nu-display" type="text" placeholder="เช่น Somchai (SOC)" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
-            </div>
-            <div>
-              <label for="nu-password" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเริ่มต้น *</label>
-              <input id="nu-password" type="password" required minlength="8" placeholder="อย่างน้อย 8 ตัว" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
-            </div>
-            <div>
-              <label for="nu-role" class="block text-[var(--muted-foreground)] mb-1">สิทธิ์ (Role)</label>
-              <select id="nu-role" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
-                <option value="VIEWER">Viewer (อ่านอย่างเดียว)</option>
-                <option value="ADMIN">Admin (จัดการทั้งหมด)</option>
-              </select>
-            </div>
-            <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
-              สร้างผู้ใช้งาน
-            </button>
+            <div><label for="nu-username" class="block text-[var(--muted-foreground)] mb-1">Username *</label><input id="nu-username" type="text" required minlength="3" placeholder="somchai" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="nu-display" class="block text-[var(--muted-foreground)] mb-1">ชื่อ-ทีม</label><input id="nu-display" type="text" placeholder="Somchai (SOC)" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="nu-password" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเริ่มต้น *</label><input id="nu-password" type="password" required minlength="8" placeholder="อย่างน้อย 8 ตัว" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="nu-role" class="block text-[var(--muted-foreground)] mb-1">สิทธิ์ (Role)</label><select id="nu-role" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"><option value="VIEWER">Viewer</option><option value="ADMIN">Admin</option></select></div>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">สร้างผู้ใช้งาน</button>
           </form>
         </div>
 
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
           <div class="p-4 border-b border-[var(--border)] flex items-center justify-between">
-            <h3 class="text-sm font-semibold">รายชื่อผู้ใช้งานทั้งหมดในระบบ</h3>
+            <h3 class="text-sm font-semibold">รายชื่อผู้ใช้งานทั้งหมด</h3>
             <span id="users-count-label" class="text-xs font-mono text-[var(--muted-foreground)]">0 users</span>
           </div>
           <div class="overflow-x-auto">
@@ -676,7 +644,7 @@
               <thead>
                 <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
                   <th class="py-2.5 px-4 font-medium">Username / ชื่อ</th>
-                  <th class="py-2.5 px-4 font-medium">สิทธิ์ (Role)</th>
+                  <th class="py-2.5 px-4 font-medium">สิทธิ์</th>
                   <th class="py-2.5 px-4 font-medium">2FA</th>
                   <th class="py-2.5 px-4 font-medium">สถานะ</th>
                   <th class="py-2.5 px-4 font-medium">เข้าใช้งานล่าสุด</th>
@@ -691,7 +659,7 @@
     </div>
   </div>
 
-  <!-- Detail Slide-Over Drawer -->
+  <!-- Detail Drawer -->
   <div id="detail-overlay" class="hidden fixed inset-0 z-50 bg-black/50 flex justify-end">
     <div class="w-full max-w-lg bg-[var(--card)] border-l border-[var(--border)] h-full overflow-y-auto p-5 space-y-5">
       <div class="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
@@ -706,19 +674,17 @@
         </div>
         <button id="btn-close-detail" type="button" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer shrink-0">ปิด ✕</button>
       </div>
-
       <div class="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3.5 space-y-2 text-xs">
-        <div class="font-semibold">ข้อมูลผู้รับผิดชอบและต้นตอการเปิดพอร์ต (Attribution)</div>
+        <div class="font-semibold">ข้อมูลผู้รับผิดชอบและต้นตอ (Attribution)</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div><span class="text-[var(--muted-foreground)]">Owner:</span> <span id="d-owner" class="font-medium break-all"></span></div>
           <div><span class="text-[var(--muted-foreground)]">Team:</span> <span id="d-team" class="font-medium"></span></div>
-          <div class="sm:col-span-2"><span class="text-[var(--muted-foreground)]">ผู้เปิด/แก้ไขกฎล่าสุด:</span> <span id="d-actor" class="font-medium text-[var(--warning)] break-all"></span></div>
+          <div class="sm:col-span-2"><span class="text-[var(--muted-foreground)]">ผู้เปิด/แก้ไขกฎ:</span> <span id="d-actor" class="font-medium text-[var(--warning)] break-all"></span></div>
           <div><span class="text-[var(--muted-foreground)]">เวลาแก้ไข:</span> <span id="d-changed-at" class="font-mono"></span></div>
           <div><span class="text-[var(--muted-foreground)]">Source CIDR:</span> <span id="d-cidr" class="font-mono text-[var(--error)]"></span></div>
           <div class="sm:col-span-2"><span class="text-[var(--muted-foreground)]">Firewall / Edge GW:</span> <span id="d-fw" class="font-mono break-all"></span></div>
         </div>
       </div>
-
       <div class="space-y-2 text-xs">
         <div class="font-semibold">หลักฐานจากการสแกนจริง</div>
         <div class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 font-mono space-y-1">
@@ -727,23 +693,18 @@
         </div>
         <p id="d-desc" class="text-[var(--muted-foreground)] leading-relaxed"></p>
       </div>
-
       <div class="space-y-2 text-xs">
-        <div class="flex items-center justify-between">
-          <span class="font-semibold">แนวทางและคำสั่งแก้ไข (Remediation)</span>
-          <button id="btn-copy-cli" type="button" class="text-xs text-[var(--link)] hover:underline cursor-pointer">คัดลอกคำสั่ง</button>
-        </div>
+        <div class="flex items-center justify-between"><span class="font-semibold">แนวทางแก้ไข (Remediation)</span><button id="btn-copy-cli" type="button" class="text-xs text-[var(--link)] hover:underline cursor-pointer">คัดลอกคำสั่ง</button></div>
         <p id="d-remediation" class="text-[var(--muted-foreground)]"></p>
         <pre id="d-cli" class="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 font-mono text-xs overflow-x-auto whitespace-pre-wrap text-[var(--code-foreground)]"></pre>
       </div>
-
       <div class="admin-only pt-3 border-t border-[var(--border)] space-y-3">
         <div class="flex flex-wrap gap-2">
           <button id="btn-mark-resolved" type="button" class="flex-1 text-xs font-medium px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">ยืนยันว่าปิดพอร์ตแล้ว</button>
           <button id="btn-toggle-allow-form" type="button" class="flex-1 text-xs font-medium px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">เพิ่มใน Allowlist</button>
         </div>
         <form id="form-allowlist" class="hidden rounded-lg bg-[var(--background)] border border-[var(--border)] p-3 space-y-2 text-xs">
-          <input id="allow-reason" type="text" required placeholder="เหตุผล เช่น ใช้งานชั่วคราว" class="w-full px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
+          <input id="allow-reason" type="text" required placeholder="เหตุผล" class="w-full px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
           <div class="grid grid-cols-2 gap-2">
             <input id="allow-approver" type="text" required value="secops-lead@company.co.th" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
             <input id="allow-expiry" type="date" required value="2027-01-31" class="px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)]" />
@@ -758,7 +719,7 @@
   <div id="scan-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
     <div class="w-full max-w-md rounded-xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4">
       <div class="flex items-center justify-between">
-        <h2 class="text-base font-semibold">เริ่มสแกน Public Cloud ใหม่</h2>
+        <h2 class="text-base font-semibold">เริ่มสแกน Public Cloud ใหม่ (Background Job)</h2>
         <button id="btn-close-scan-modal" type="button" class="text-xs px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">✕</button>
       </div>
       <div class="space-y-3 text-xs">
@@ -771,12 +732,25 @@
             <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer"><input type="checkbox" class="scan-prov accent-[var(--primary)]" value="Azure" checked /> Azure</label>
           </div>
         </div>
-        <div>
-          <label class="block font-medium mb-1" for="scan-mode-select">โหมดการสแกน</label>
-          <select id="scan-mode-select" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
-            <option value="live_tcp">Live TCP Scan (สแกนจริงกับ Public IP ที่ลงทะเบียนไว้)</option>
-            <option value="demo">Demo Simulation</option>
-          </select>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-medium mb-1" for="scan-mode-select">โหมดการสแกน</label>
+            <select id="scan-mode-select" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="live_tcp">Live TCP / naabu</option>
+              <option value="demo">Demo Simulation</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-medium mb-1" for="scan-tier-select">กลุ่มเป้าหมาย (Tier)</label>
+            <select id="scan-tier-select" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="ALL">ALL (ทุก IP)</option>
+              <option value="CRITICAL">CRITICAL เท่านั้น</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block font-medium mb-1" for="scan-rate-input">Rate (pps)</label><input id="scan-rate-input" type="number" min="100" max="20000" value="1500" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" /></div>
+          <div><label class="block font-medium mb-1" for="scan-conc-input">Concurrency</label><input id="scan-conc-input" type="number" min="10" max="500" value="200" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" /></div>
         </div>
       </div>
       <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
@@ -786,7 +760,7 @@
     </div>
   </div>
 
-  <!-- Reset Password Modal (Admin) -->
+  <!-- Reset Password Modal -->
   <div id="reset-pw-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
     <div class="w-full max-w-sm rounded-xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-3 text-xs">
       <h3 class="text-sm font-semibold">รีเซ็ตรหัสผ่านให้ <span id="reset-pw-user" class="font-mono"></span></h3>
@@ -804,81 +778,35 @@
 
   <script>
     const INITIAL_RULES = [
-      { port: 6379, service: "Redis", severity: "CRITICAL", category: "Database / Cache", description: "Redis เปิดออก Public เสี่ยงโดนอ่าน/เขียนข้อมูลและ RCE" },
-      { port: 27017, service: "MongoDB", severity: "CRITICAL", category: "Database / Cache", description: "MongoDB เปิดออกสาธารณะ เสี่ยงข้อมูลหลุด" },
-      { port: 3306, service: "MySQL / MariaDB", severity: "CRITICAL", category: "Database / Cache", description: "MySQL/MariaDB เปิดตรงสู่ 0.0.0.0/0" },
-      { port: 5432, service: "PostgreSQL", severity: "CRITICAL", category: "Database / Cache", description: "PostgreSQL เปิดออก Public โดยไม่ผ่าน VPN" },
-      { port: 3389, service: "RDP", severity: "CRITICAL", category: "Remote Access", description: "ช่องทางหลักที่ Ransomware ใช้โจมตี" },
-      { port: 2375, service: "Docker API", severity: "CRITICAL", category: "Container", description: "Docker API ไม่เข้ารหัส เสี่ยงยึดเครื่องระดับ Root" },
-      { port: 9200, service: "Elasticsearch", severity: "CRITICAL", category: "Search", description: "Elasticsearch REST API เปิดออกสาธารณะ" },
-      { port: 22, service: "SSH", severity: "HIGH", category: "Remote Access", description: "SSH เปิด 0.0.0.0/0 ควรจำกัด Source IP" },
-      { port: 8080, service: "HTTP Alt / Admin", severity: "MEDIUM", category: "Web / Admin", description: "Staging App หรือ Admin UI ไม่ผ่าน WAF" },
+      { port: 6379, service: "Redis", severity: "CRITICAL", category: "Database / Cache", description: "Redis เปิดออก Public เสี่ยง RCE" },
+      { port: 27017, service: "MongoDB", severity: "CRITICAL", category: "Database / Cache", description: "MongoDB เปิดออกสาธารณะ" },
+      { port: 3306, service: "MySQL / MariaDB", severity: "CRITICAL", category: "Database / Cache", description: "MySQL/MariaDB เปิด 0.0.0.0/0" },
+      { port: 5432, service: "PostgreSQL", severity: "CRITICAL", category: "Database / Cache", description: "PostgreSQL เปิดออก Public" },
+      { port: 3389, service: "RDP", severity: "CRITICAL", category: "Remote Access", description: "ช่องทางหลักของ Ransomware" },
+      { port: 2375, service: "Docker API", severity: "CRITICAL", category: "Container", description: "Docker API ไม่เข้ารหัส" },
+      { port: 9200, service: "Elasticsearch", severity: "CRITICAL", category: "Search", description: "Elasticsearch REST API เปิด Public" },
+      { port: 22, service: "SSH", severity: "HIGH", category: "Remote Access", description: "SSH เปิด 0.0.0.0/0" },
+      { port: 8080, service: "HTTP Alt / Admin", severity: "MEDIUM", category: "Web / Admin", description: "Admin UI ไม่ผ่าน WAF" },
       { port: 443, service: "HTTPS", severity: "LOW", category: "Web", description: "พอร์ตเว็บมาตรฐาน" }
     ];
-
     const INITIAL_ALLOWLIST = [
       { id: "allow-001", ip: "203.154.82.14", port: 443, cloud_provider: "INET Cloud", reason: "Public Corporate Portal HTTPS Gateway (Behind WAF)", approved_by: "secops-lead@company.co.th", expires_at: "2027-06-30" }
     ];
-
     const INITIAL_TARGETS = [
-      { asset_id: "inet-vapp-erp-01", public_ip: "203.154.82.41", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-erp", region: "TH-BKK-IDC3", resource_name: "erp-redis-cache-01", owner: "somchai.k@company.co.th", team: "ERP Platform", firewall_ref: "edge-gw-bkk-prod-01 (DNAT-14)" },
-      { asset_id: "inet-vapp-acc-02", public_ip: "203.154.82.77", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-finance", region: "TH-BKK-IDC3", resource_name: "win-accounting-jump02", owner: "nattapong.p@company.co.th", team: "Finance IT", firewall_ref: "edge-gw-bkk-fin (FW-RDP-TEMP)" },
-      { asset_id: "i-0a9f221bc48e7d112", public_ip: "43.208.114.92", cloud_provider: "AWS", account_or_vdc: "aws-prod-th", region: "ap-southeast-7", resource_name: "eks-worker-debug-node", owner: "kittipong.t@company.co.th", team: "DevOps Core", firewall_ref: "sg-08f23a91cc04d11e2" },
-      { asset_id: "gce-search-prod-03", public_ip: "34.124.201.88", cloud_provider: "GCP", account_or_vdc: "gcp-search-prod", region: "asia-southeast1", resource_name: "es-log-ingest-03", owner: "thanakorn.l@company.co.th", team: "Observability", firewall_ref: "allow-es-debug-all" }
+      { asset_id: "inet-vapp-erp-01", public_ip: "203.154.82.41", tier: "CRITICAL", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-erp", region: "TH-BKK-IDC3", resource_name: "erp-redis-cache-01", owner: "somchai.k@company.co.th", team: "ERP Platform", firewall_ref: "edge-gw-bkk-prod-01" },
+      { asset_id: "inet-vapp-acc-02", public_ip: "203.154.82.77", tier: "CRITICAL", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-finance", region: "TH-BKK-IDC3", resource_name: "win-accounting-jump02", owner: "nattapong.p@company.co.th", team: "Finance IT", firewall_ref: "edge-gw-bkk-fin" },
+      { asset_id: "i-0a9f221bc48e7d112", public_ip: "43.208.114.92", tier: "CRITICAL", cloud_provider: "AWS", account_or_vdc: "aws-prod-th", region: "ap-southeast-7", resource_name: "eks-worker-debug-node", owner: "kittipong.t@company.co.th", team: "DevOps Core", firewall_ref: "sg-08f23a91cc04d11e2" },
+      { asset_id: "gce-search-prod-03", public_ip: "34.124.201.88", tier: "STANDARD", cloud_provider: "GCP", account_or_vdc: "gcp-search-prod", region: "asia-southeast1", resource_name: "es-log-ingest-03", owner: "thanakorn.l@company.co.th", team: "Observability", firewall_ref: "allow-es-debug-all" }
     ];
-
     const INITIAL_FINDINGS = [
-      {
-        finding_id: "FND-INET-6379", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-erp", region: "TH-BKK-IDC3",
-        resource_name: "erp-redis-cache-01", resource_type: "INET Cloud VM", public_ip: "203.154.82.41", port: 6379,
-        service: "Redis", banner: "-NOAUTH Authentication required (Redis 7.0.15)", severity: "CRITICAL", category: "Database / Cache",
-        status: "OPEN", is_new_drift: true, owner: "somchai.k@company.co.th", team: "ERP Platform",
-        firewall_ref: "edge-gw-bkk-prod-01 (DNAT-14)", exposed_rule_cidr: "0.0.0.0/0",
-        changed_by: "somchai.k@company.co.th (INET Portal)", changed_at: "2026-12-22 08:14 ICT",
-        description: "พบ Redis Cache เปิดพอร์ต 6379 ออกสาธารณะผ่าน DNAT บน INET Edge Gateway",
-        remediation: "ลบ DNAT Rule สำหรับพอร์ต 6379 บน INET Edge Gateway",
-        remediation_cli: "# INET Cloud Portal -> vdc-prod-erp -> edge-gw-bkk-prod-01 -> ลบ DNAT-14"
-      },
-      {
-        finding_id: "FND-INET-3389", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-finance", region: "TH-BKK-IDC3",
-        resource_name: "win-accounting-jump02", resource_type: "INET Windows VM", public_ip: "203.154.82.77", port: 3389,
-        service: "RDP", banner: "MS-RDP NLA Enabled (Windows Server 2022)", severity: "CRITICAL", category: "Remote Access",
-        status: "OPEN", is_new_drift: true, owner: "nattapong.p@company.co.th", team: "Finance IT",
-        firewall_ref: "edge-gw-bkk-fin (FW-RDP-TEMP)", exposed_rule_cidr: "0.0.0.0/0",
-        changed_by: "vendor-support01@partner.co.th (INET Portal)", changed_at: "2026-12-22 06:42 ICT",
-        description: "พบ RDP พอร์ต 3389 เปิดรับทุก IP บนเครื่อง Finance Jump Server",
-        remediation: "ปิดกฎ FW-RDP-TEMP และให้เข้าผ่าน SSL VPN + MFA",
-        remediation_cli: "# INET Cloud Portal -> vdc-prod-finance -> ปิด FW-RDP-TEMP"
-      },
-      {
-        finding_id: "FND-AWS-2375", cloud_provider: "AWS", account_or_vdc: "aws-prod-th", region: "ap-southeast-7",
-        resource_name: "eks-worker-debug-node", resource_type: "EC2 Instance", public_ip: "43.208.114.92", port: 2375,
-        service: "Docker API", banner: "HTTP/1.1 404 Not Found | Api-Version: 1.45", severity: "CRITICAL", category: "Container",
-        status: "OPEN", is_new_drift: true, owner: "kittipong.t@company.co.th", team: "DevOps Core",
-        firewall_ref: "sg-08f23a91cc04d11e2", exposed_rule_cidr: "0.0.0.0/0",
-        changed_by: "iam/kittipong.t (CloudTrail)", changed_at: "2026-12-22 07:55 ICT",
-        description: "Docker Daemon API พอร์ต 2375 เปิดสู่ 0.0.0.0/0",
-        remediation: "ถอนกฎ Inbound 2375 ใน Security Group",
-        remediation_cli: "aws ec2 revoke-security-group-ingress --region ap-southeast-7 --group-id sg-08f23a91cc04d11e2 --protocol tcp --port 2375 --cidr 0.0.0.0/0"
-      },
-      {
-        finding_id: "FND-GCP-9200", cloud_provider: "GCP", account_or_vdc: "gcp-search-prod", region: "asia-southeast1",
-        resource_name: "es-log-ingest-03", resource_type: "Compute Engine VM", public_ip: "34.124.201.88", port: 9200,
-        service: "Elasticsearch", banner: "HTTP/1.1 200 OK | cluster_name: log-prod-es", severity: "CRITICAL", category: "Search",
-        status: "OPEN", is_new_drift: false, owner: "thanakorn.l@company.co.th", team: "Observability",
-        firewall_ref: "allow-es-debug-all", exposed_rule_cidr: "0.0.0.0/0",
-        changed_by: "thanakorn.l@company.co.th (GCP Audit)", changed_at: "2026-12-22 04:18 ICT",
-        description: "Elasticsearch API พอร์ต 9200 เปิดออกสาธารณะ",
-        remediation: "จำกัด Source Ranges เฉพาะ Internal Subnet",
-        remediation_cli: "gcloud compute firewall-rules update allow-es-debug-all --source-ranges=10.148.0.0/20"
-      }
+      { finding_id: "FND-INET-6379", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-erp", region: "TH-BKK-IDC3", resource_name: "erp-redis-cache-01", resource_type: "INET Cloud VM", public_ip: "203.154.82.41", port: 6379, service: "Redis", banner: "-NOAUTH Authentication required (Redis 7.0.15)", severity: "CRITICAL", category: "Database / Cache", status: "OPEN", is_new_drift: true, owner: "somchai.k@company.co.th", team: "ERP Platform", firewall_ref: "edge-gw-bkk-prod-01 (DNAT-14)", exposed_rule_cidr: "0.0.0.0/0", changed_by: "somchai.k@company.co.th", changed_at: "2026-12-22 08:14 ICT", description: "Redis Cache เปิดพอร์ต 6379 ออกสาธารณะผ่าน DNAT", remediation: "ลบ DNAT Rule สำหรับพอร์ต 6379", remediation_cli: "# INET Cloud Portal -> vdc-prod-erp -> ลบ DNAT-14" },
+      { finding_id: "FND-INET-3389", cloud_provider: "INET Cloud", account_or_vdc: "vdc-prod-finance", region: "TH-BKK-IDC3", resource_name: "win-accounting-jump02", resource_type: "INET Windows VM", public_ip: "203.154.82.77", port: 3389, service: "RDP", banner: "MS-RDP NLA Enabled", severity: "CRITICAL", category: "Remote Access", status: "OPEN", is_new_drift: true, owner: "nattapong.p@company.co.th", team: "Finance IT", firewall_ref: "edge-gw-bkk-fin (FW-RDP-TEMP)", exposed_rule_cidr: "0.0.0.0/0", changed_by: "vendor-support01@partner.co.th", changed_at: "2026-12-22 06:42 ICT", description: "RDP พอร์ต 3389 เปิดรับทุก IP", remediation: "ปิดกฎ FW-RDP-TEMP", remediation_cli: "# INET Cloud Portal -> vdc-prod-finance -> ปิด FW-RDP-TEMP" },
+      { finding_id: "FND-AWS-2375", cloud_provider: "AWS", account_or_vdc: "aws-prod-th", region: "ap-southeast-7", resource_name: "eks-worker-debug-node", resource_type: "EC2 Instance", public_ip: "43.208.114.92", port: 2375, service: "Docker API", banner: "HTTP/1.1 404 Not Found | Api-Version: 1.45", severity: "CRITICAL", category: "Container", status: "OPEN", is_new_drift: true, owner: "kittipong.t@company.co.th", team: "DevOps Core", firewall_ref: "sg-08f23a91cc04d11e2", exposed_rule_cidr: "0.0.0.0/0", changed_by: "iam/kittipong.t", changed_at: "2026-12-22 07:55 ICT", description: "Docker Daemon API พอร์ต 2375 เปิดสู่ 0.0.0.0/0", remediation: "ถอนกฎ Inbound 2375 ใน Security Group", remediation_cli: "aws ec2 revoke-security-group-ingress --region ap-southeast-7 --group-id sg-08f23a91cc04d11e2 --protocol tcp --port 2375 --cidr 0.0.0.0/0" },
+      { finding_id: "FND-GCP-9200", cloud_provider: "GCP", account_or_vdc: "gcp-search-prod", region: "asia-southeast1", resource_name: "es-log-ingest-03", resource_type: "Compute Engine VM", public_ip: "34.124.201.88", port: 9200, service: "Elasticsearch", banner: "HTTP/1.1 200 OK | cluster_name: log-prod-es", severity: "CRITICAL", category: "Search", status: "OPEN", is_new_drift: false, owner: "thanakorn.l@company.co.th", team: "Observability", firewall_ref: "allow-es-debug-all", exposed_rule_cidr: "0.0.0.0/0", changed_by: "thanakorn.l@company.co.th", changed_at: "2026-12-22 04:18 ICT", description: "Elasticsearch API พอร์ต 9200 เปิดออกสาธารณะ", remediation: "จำกัด Source Ranges เฉพาะ Internal Subnet", remediation_cli: "gcloud compute firewall-rules update allow-es-debug-all --source-ranges=10.148.0.0/20" }
     ];
-
     const INITIAL_DRIFT = [
-      { event_id: "DRF-101", event_type: "PORT_OPENED", cloud_provider: "INET Cloud", resource_name: "erp-redis-cache-01", public_ip: "203.154.82.41", port: 6379, service: "Redis", severity: "CRITICAL", actor: "somchai.k@company.co.th", owner: "somchai.k@company.co.th", summary: "เปิด DNAT-14 ทำให้ Redis 6379 ออก Public", timestamp: "2026-12-22 08:14 ICT" },
-      { event_id: "DRF-102", event_type: "PORT_OPENED", cloud_provider: "AWS", resource_name: "eks-worker-debug-node", public_ip: "43.208.114.92", port: 2375, service: "Docker API", severity: "CRITICAL", actor: "iam/kittipong.t", owner: "kittipong.t@company.co.th", summary: "เพิ่มกฎ 0.0.0.0/0:2375 บน sg-08f23a91cc04d11e2", timestamp: "2026-12-22 07:55 ICT" }
+      { event_id: "DRF-101", event_type: "PORT_OPENED", cloud_provider: "INET Cloud", resource_name: "erp-redis-cache-01", public_ip: "203.154.82.41", port: 6379, service: "Redis", severity: "CRITICAL", actor: "somchai.k@company.co.th", owner: "somchai.k@company.co.th", summary: "เปิด DNAT-14 ทำให้ Redis 6379 ออก Public", timestamp: "2026-12-22 08:14 ICT" }
     ];
-
     const DEMO_USERS = [
       { user_id: "usr-admin-001", username: "admin", display_name: "SecOps Administrator", role: "ADMIN", is_active: true, must_change_password: false, totp_enabled: false, created_at: "2026-12-23T06:00:00Z", last_login_at: "2026-12-23T06:30:00Z" },
       { user_id: "usr-viewer-001", username: "viewer", display_name: "SOC Analyst (Viewer)", role: "VIEWER", is_active: true, must_change_password: false, totp_enabled: true, created_at: "2026-12-23T06:05:00Z", last_login_at: "2026-12-23T06:20:00Z" }
@@ -886,28 +814,36 @@
 
     const state = {
       apiAvailable: false,
+      authToken: sessionStorage.getItem("cp_token") || null,
       currentUser: null,
       mfaToken: null,
       scanId: "SCAN-SEED-001",
-      findings: JSON.parse(JSON.stringify(INITIAL_FINDINGS)),
-      targets: JSON.parse(JSON.stringify(INITIAL_TARGETS)),
+      stats: null,
+      capabilities: { preferred_engine: "naabu_2stage", naabu_installed: true, nofile_soft: 65535, cpu_count: 4 },
+      latestJob: null,
+      jobPollTimer: null,
+      findingsPage: { items: JSON.parse(JSON.stringify(INITIAL_FINDINGS)), total: INITIAL_FINDINGS.length, page: 1, page_size: 50, total_pages: 1 },
+      targetsPage: { items: JSON.parse(JSON.stringify(INITIAL_TARGETS)), total: INITIAL_TARGETS.length, page: 1, page_size: 50, total_pages: 1 },
       drift: JSON.parse(JSON.stringify(INITIAL_DRIFT)),
       rules: JSON.parse(JSON.stringify(INITIAL_RULES)),
       allowlist: JSON.parse(JSON.stringify(INITIAL_ALLOWLIST)),
       users: JSON.parse(JSON.stringify(DEMO_USERS)),
-      scheduler: { enabled: true, interval_minutes: 60, mode: "live_tcp", last_run_at: null, next_run_at: null },
+      scheduler: { enabled: true, interval_minutes: 60, mode: "live_tcp", target_tier: "ALL", rate_pps: 1500, concurrency: 200 },
       selectedFindingId: null,
       resetPwTargetUserId: null,
-      activeTab: "exposures",
-      scanCounter: 2
+      activeTab: "exposures"
     };
 
     const SEV_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
-    const SEV_WEIGHT = { CRITICAL: 14, HIGH: 7, MEDIUM: 3, LOW: 1 };
 
-    function isAdmin() {
-      return state.currentUser && state.currentUser.role === "ADMIN";
+    // Unified fetch wrapper sending BOTH HttpOnly cookies AND Bearer token (guarantees iPad Safari / self-signed IP compatibility)
+    async function apiFetch(url, options = {}) {
+      const headers = new Headers(options.headers || {});
+      if (state.authToken) headers.set("Authorization", `Bearer ${state.authToken}`);
+      return fetch(url, { ...options, headers, credentials: "same-origin" });
     }
+
+    function isAdmin() { return state.currentUser && state.currentUser.role === "ADMIN"; }
     function providerClass(p) {
       if (p === "INET Cloud") return "provider-inet";
       if (p === "AWS") return "provider-aws";
@@ -923,7 +859,7 @@
       el.textContent = msg;
       el.classList.remove("hidden");
       clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.add("hidden"), 3000);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 3200);
     }
     function showAuthError(msg) {
       const el = document.getElementById("auth-error");
@@ -931,8 +867,13 @@
       el.textContent = msg;
       el.classList.remove("hidden");
     }
+    function debounce(fn, ms) {
+      let t;
+      return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+    }
 
     function showAuthScreen() {
+      stopJobPolling();
       document.getElementById("app-shell").classList.add("hidden");
       document.getElementById("auth-screen").classList.remove("hidden");
       document.getElementById("form-login").classList.remove("hidden");
@@ -940,13 +881,11 @@
       document.getElementById("preview-login-hint").classList.toggle("hidden", state.apiAvailable);
       showAuthError("");
     }
-
     function showAppShell() {
       document.getElementById("auth-screen").classList.add("hidden");
       document.getElementById("app-shell").classList.remove("hidden");
       renderAll();
     }
-
     function switchTab(target) {
       state.activeTab = target;
       document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === target)));
@@ -967,7 +906,6 @@
       const roleEl = document.getElementById("hdr-role");
       roleEl.textContent = u.role;
       roleEl.className = `px-1.5 py-0.5 rounded text-xs font-semibold ${admin ? 'provider-inet' : 'provider-custom'}`;
-
       const tfaEl = document.getElementById("hdr-2fa");
       tfaEl.textContent = u.totp_enabled ? "2FA ON" : "2FA OFF";
       tfaEl.className = `px-1.5 py-0.5 rounded text-xs font-medium ${u.totp_enabled ? 'sev-LOW' : 'sev-HIGH'}`;
@@ -975,144 +913,105 @@
       const needsNudge = u.must_change_password || !u.totp_enabled;
       document.getElementById("security-nudge").classList.toggle("hidden", !needsNudge);
       if (u.must_change_password && !u.totp_enabled) {
-        document.getElementById("security-nudge-text").textContent = "กรุณาเปลี่ยนรหัสผ่านเริ่มต้น และเปิดใช้งาน 2FA (Authenticator) เพื่อความปลอดภัยสูงสุด";
+        document.getElementById("security-nudge-text").textContent = "กรุณาเปลี่ยนรหัสผ่านเริ่มต้น และเปิดใช้งาน 2FA (Authenticator)";
       } else if (u.must_change_password) {
-        document.getElementById("security-nudge-text").textContent = "กรุณาเปลี่ยนรหัสผ่านเริ่มต้นของคุณในหน้า ผู้ใช้งาน & 2FA";
+        document.getElementById("security-nudge-text").textContent = "กรุณาเปลี่ยนรหัสผ่านเริ่มต้นของคุณ";
       } else if (!u.totp_enabled) {
-        document.getElementById("security-nudge-text").textContent = "บัญชีของคุณยังไม่ได้เปิด 2FA แนะนำให้สแกน QR Code ผูกกับ Google / Microsoft Authenticator";
+        document.getElementById("security-nudge-text").textContent = "แนะนำให้เปิดใช้งาน 2FA ผูกกับแอป Authenticator";
       }
     }
 
-    function renderMySecurity() {
-      const u = state.currentUser;
-      if (!u) return;
-      const badge = document.getElementById("my-2fa-badge");
-      badge.textContent = u.totp_enabled ? "เปิดใช้งานแล้ว (2FA ON)" : "ยังไม่เปิดใช้งาน";
-      badge.className = `text-xs font-semibold px-2 py-0.5 rounded shrink-0 ${u.totp_enabled ? 'sev-LOW' : 'sev-HIGH'}`;
-      document.getElementById("box-2fa-off").classList.toggle("hidden", !!u.totp_enabled);
-      document.getElementById("box-2fa-on").classList.toggle("hidden", !u.totp_enabled);
-      document.getElementById("my-2fa-user").textContent = u.username;
+    function computeLocalStatsFallback() {
+      const open = state.findingsPage.items.filter(f => f.status === "OPEN");
+      const crit = open.filter(f => f.severity === "CRITICAL").length;
+      const high = open.filter(f => f.severity === "HIGH").length;
+      const med = open.filter(f => f.severity === "MEDIUM").length;
+      const low = open.filter(f => f.severity === "LOW").length;
+      const byProv = ["INET Cloud", "AWS", "GCP", "Azure", "Custom"].map(p => {
+        const list = open.filter(f => f.cloud_provider === p);
+        return { provider: p, total: list.length, critical: list.filter(f => f.severity === "CRITICAL").length, high: list.filter(f => f.severity === "HIGH").length };
+      });
+      const svcMap = {};
+      open.forEach(f => {
+        const k = `${f.service}:${f.port}`;
+        if (!svcMap[k]) svcMap[k] = { service: f.service, port: f.port, severity: f.severity, count: 0 };
+        svcMap[k].count++;
+      });
+      return {
+        open_total: open.length, critical: crit, high, medium: med, low,
+        new_drift: open.filter(f => f.is_new_drift).length,
+        exposure_score: Math.max(0, 100 - Math.min(crit * 14 + high * 7 + med * 3 + low, 100)),
+        total_targets: state.targetsPage.total,
+        critical_targets: state.targetsPage.items.filter(t => t.tier === "CRITICAL").length,
+        by_provider: byProv,
+        top_services: Object.values(svcMap).slice(0, 6)
+      };
     }
 
-    function renderUsersTable() {
-      document.getElementById("tab-count-users").textContent = isAdmin() ? state.users.length : "บัญชีฉัน";
-      if (!isAdmin()) return;
-      document.getElementById("users-count-label").textContent = `${state.users.length} users`;
-      document.getElementById("users-tbody").innerHTML = state.users.map(u => {
-        const isSelf = state.currentUser && u.user_id === state.currentUser.user_id;
+    function renderStatsAndCharts() {
+      const st = state.stats || computeLocalStatsFallback();
+      const caps = state.capabilities || {};
+      const engineLabel = caps.naabu_installed ? "naabu 2-Stage SYN" : "Chunked Async Pool";
+      document.getElementById("engine-chip").textContent = `Engine: ${engineLabel}`;
+      document.getElementById("cap-details").textContent =
+        `Active Engine: ${engineLabel} · CPU: ${caps.cpu_count || 1} cores · ulimit -n: ${caps.nofile_soft || 1024} · SQLite WAL Mode`;
+
+      document.getElementById("kpi-crit-high").textContent = (st.critical + st.high).toLocaleString();
+      document.getElementById("kpi-crit-sub").textContent = `${st.critical.toLocaleString()} Critical · ${st.high.toLocaleString()} High`;
+      document.getElementById("kpi-drift").textContent = st.new_drift.toLocaleString();
+      document.getElementById("kpi-assets").textContent = st.total_targets.toLocaleString();
+      document.getElementById("kpi-tier-sub").textContent = `${st.critical_targets.toLocaleString()} Critical Tier`;
+      document.getElementById("kpi-score").textContent = st.exposure_score;
+      document.getElementById("kpi-score-label").textContent = st.exposure_score >= 80 ? "สถานะดี (Low Exposure)" : st.exposure_score >= 50 ? "เสี่ยงปานกลาง" : "ความเสี่ยงสูง — มีพอร์ตวิกฤตเปิด";
+
+      document.getElementById("tab-count-exposures").textContent = st.open_total.toLocaleString();
+      document.getElementById("tab-count-targets").textContent = st.total_targets.toLocaleString();
+      document.getElementById("tab-count-drift").textContent = state.drift.length.toLocaleString();
+
+      const provs = (st.by_provider || []).filter(p => p.provider !== "Custom" || p.total > 0);
+      const maxProv = Math.max(1, ...provs.map(p => p.total));
+      document.getElementById("chart-providers").innerHTML = provs.map(p => {
+        const other = Math.max(0, p.total - p.critical - p.high);
         return `
-          <tr class="hover:bg-[var(--background)]/60">
-            <td class="py-2.5 px-4">
-              <div class="font-semibold font-mono">${escapeHtml(u.username)} ${isSelf ? '<span class="text-[var(--muted-foreground)] font-sans">(คุณ)</span>' : ''}</div>
-              <div class="text-[var(--muted-foreground)]">${escapeHtml(u.display_name)}</div>
-            </td>
-            <td class="py-2.5 px-4 whitespace-nowrap">
-              <span class="px-2 py-0.5 rounded font-semibold ${u.role === 'ADMIN' ? 'provider-inet' : 'provider-custom'}">${u.role}</span>
-            </td>
-            <td class="py-2.5 px-4 whitespace-nowrap">
-              <span class="px-2 py-0.5 rounded font-medium ${u.totp_enabled ? 'sev-LOW' : 'sev-HIGH'}">${u.totp_enabled ? '2FA ON' : 'OFF'}</span>
-            </td>
-            <td class="py-2.5 px-4 whitespace-nowrap">
-              <span class="${u.is_active ? 'text-[var(--success)]' : 'text-[var(--error)]'} font-medium">● ${u.is_active ? 'Active' : 'Disabled'}</span>
-            </td>
-            <td class="py-2.5 px-4 font-mono text-[var(--muted-foreground)] whitespace-nowrap">${escapeHtml(u.last_login_at ? u.last_login_at.slice(0, 16).replace('T', ' ') : '-')}</td>
-            <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
-              <button type="button" data-u-role="${u.user_id}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">
-                เป็น ${u.role === 'ADMIN' ? 'Viewer' : 'Admin'}
-              </button>
-              <button type="button" data-u-pw="${u.user_id}" data-u-name="${escapeHtml(u.username)}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">รีเซ็ตรหัส</button>
-              ${u.totp_enabled ? `<button type="button" data-u-r2fa="${u.user_id}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--warning)] cursor-pointer">รีเซ็ต 2FA</button>` : ''}
-              ${!isSelf ? `<button type="button" data-u-toggle="${u.user_id}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">${u.is_active ? 'ระงับ' : 'เปิดใช้'}</button>` : ''}
-              ${!isSelf ? `<button type="button" data-u-del="${u.user_id}" class="px-2 py-1 text-[var(--error)] hover:underline cursor-pointer">ลบ</button>` : ''}
-            </td>
-          </tr>
-        `;
+          <button type="button" data-quick-prov="${escapeHtml(p.provider)}" class="w-full text-left group cursor-pointer">
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="font-medium group-hover:underline">${escapeHtml(p.provider)}</span>
+              <span class="font-mono text-[var(--muted-foreground)]">${p.total.toLocaleString()} open (${p.critical} Crit / ${p.high} High)</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden flex">
+              <div style="width:${(p.critical / maxProv) * 100}%; background:var(--error)"></div>
+              <div style="width:${(p.high / maxProv) * 100}%; background:var(--warning)"></div>
+              <div style="width:${(other / maxProv) * 100}%; background:var(--chart-3)"></div>
+            </div>
+          </button>`;
       }).join("");
+      document.querySelectorAll("[data-quick-prov]").forEach(btn => btn.addEventListener("click", () => {
+        document.getElementById("filter-provider").value = btn.dataset.quickProv;
+        document.getElementById("filter-status").value = "OPEN";
+        loadFindingsPage(1);
+      }));
 
-      document.querySelectorAll("[data-u-role]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const u = state.users.find(x => x.user_id === btn.dataset.uRole);
-          if (u) adminUpdateUser(u.user_id, { role: u.role === "ADMIN" ? "VIEWER" : "ADMIN" }, "เปลี่ยนสิทธิ์ผู้ใช้งานแล้ว");
-        });
-      });
-      document.querySelectorAll("[data-u-toggle]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const u = state.users.find(x => x.user_id === btn.dataset.uToggle);
-          if (u) adminUpdateUser(u.user_id, { is_active: !u.is_active }, u.is_active ? "ระงับบัญชีแล้ว" : "เปิดใช้งานบัญชีแล้ว");
-        });
-      });
-      document.querySelectorAll("[data-u-r2fa]").forEach(btn => {
-        btn.addEventListener("click", () => adminUpdateUser(btn.dataset.uR2fa, { reset_2fa: true }, "รีเซ็ต 2FA เรียบร้อยแล้ว"));
-      });
-      document.querySelectorAll("[data-u-pw]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          state.resetPwTargetUserId = btn.dataset.uPw;
-          document.getElementById("reset-pw-user").textContent = btn.dataset.uName;
-          document.getElementById("reset-pw-input").value = "";
-          document.getElementById("reset-pw-modal").classList.remove("hidden");
-        });
-      });
-      document.querySelectorAll("[data-u-del]").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const uid = btn.dataset.uDel;
-          if (state.apiAvailable) {
-            const res = await fetch(`/api/users/${encodeURIComponent(uid)}`, { method: "DELETE" });
-            if (!res.ok) {
-              const err = await res.json().catch(() => ({}));
-              return showToast(err.detail || "ลบผู้ใช้งานไม่สำเร็จ");
-            }
-          }
-          state.users = state.users.filter(x => x.user_id !== uid);
-          renderUsersTable();
-          showToast("ลบผู้ใช้งานแล้ว");
-        });
-      });
-    }
-
-    async function adminUpdateUser(userId, body, successMsg) {
-      if (state.apiAvailable) {
-        const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          return showToast(err.detail || "อัปเดตไม่สำเร็จ");
-        }
-        const updated = await res.json();
-        state.users = state.users.map(u => u.user_id === userId ? updated : u);
-        if (state.currentUser && state.currentUser.user_id === userId) state.currentUser = updated;
-      } else {
-        state.users = state.users.map(u => {
-          if (u.user_id !== userId) return u;
-          const next = { ...u };
-          if (body.role) next.role = body.role;
-          if (body.is_active !== undefined) next.is_active = body.is_active;
-          if (body.reset_2fa) next.totp_enabled = false;
-          return next;
-        });
-        if (state.currentUser && state.currentUser.user_id === userId) {
-          state.currentUser = state.users.find(u => u.user_id === userId);
-        }
-      }
-      applyRBAC();
-      renderMySecurity();
-      renderUsersTable();
-      showToast(successMsg);
-    }
-
-    function calcPostureScore() {
-      let penalty = 0;
-      state.findings.forEach(f => { if (f.status === "OPEN") penalty += (SEV_WEIGHT[f.severity] || 2); });
-      return Math.max(0, 100 - Math.min(penalty, 100));
+      const svcs = st.top_services || [];
+      const maxSvc = Math.max(1, ...svcs.map(s => s.count));
+      document.getElementById("chart-services").innerHTML = svcs.length ? svcs.map(s => `
+        <button type="button" data-quick-port="${s.port}" class="w-full text-left flex items-center gap-3 text-xs hover:opacity-85 cursor-pointer">
+          <span class="w-40 sm:w-48 truncate font-medium">${escapeHtml(s.service)} (:${s.port})</span>
+          <div class="flex-1 h-2 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden">
+            <div class="h-full rounded-full" style="width:${(s.count / maxSvc) * 100}%; background:${s.severity === 'CRITICAL' ? 'var(--error)' : s.severity === 'HIGH' ? 'var(--warning)' : 'var(--chart-3)'}"></div>
+          </div>
+          <span class="font-mono w-10 text-right tabular-nums">${s.count.toLocaleString()}</span>
+        </button>`).join("") : `<div class="text-xs text-[var(--muted-foreground)] py-4 text-center">ไม่พบพอร์ตเสี่ยงสถานะ Open</div>`;
+      document.querySelectorAll("[data-quick-port]").forEach(btn => btn.addEventListener("click", () => {
+        document.getElementById("search-input").value = btn.dataset.quickPort;
+        loadFindingsPage(1);
+      }));
     }
 
     function renderScheduler() {
       const s = state.scheduler;
       const chip = document.getElementById("polling-status-chip");
       if (s.enabled) {
-        chip.textContent = `● Auto-Scan: ทุก ${s.interval_minutes} นาที`;
+        chip.textContent = `● Auto-Scan: ทุก ${s.interval_minutes} นาที (${s.target_tier || 'ALL'})`;
         chip.style.color = "var(--success)";
       } else {
         chip.textContent = "○ Auto-Scan: ปิดอยู่";
@@ -1120,108 +1019,99 @@
       }
       document.getElementById("sched-enabled").checked = !!s.enabled;
       document.getElementById("sched-interval").value = String(s.interval_minutes || 60);
-      document.getElementById("sched-mode").value = s.mode || "live_tcp";
+      document.getElementById("sched-tier").value = s.target_tier || "ALL";
+      document.getElementById("sched-rate").value = s.rate_pps || 1500;
+      document.getElementById("sched-conc").value = s.concurrency || 200;
       document.getElementById("sched-next-run").textContent = s.enabled
-        ? `รอบถัดไป: ทุกๆ ${s.interval_minutes} นาที (${s.mode === "live_tcp" ? "Live TCP" : "Demo"})`
-        : "หยุดการสแกนอัตโนมัติชั่วคราว";
+        ? `Rate: ${s.rate_pps || 1500} pps · Conc: ${s.concurrency || 200} · ทุก ${s.interval_minutes} นาที`
+        : "หยุดการสแกนอัตโนมัติ";
     }
 
-    function renderKPIs() {
-      const open = state.findings.filter(f => f.status === "OPEN");
-      const crit = open.filter(f => f.severity === "CRITICAL").length;
-      const high = open.filter(f => f.severity === "HIGH").length;
-      const driftOpen = open.filter(f => f.is_new_drift).length;
-      const uniqueProviders = new Set(state.targets.map(t => t.cloud_provider)).size;
-      const score = calcPostureScore();
-      document.getElementById("kpi-crit-high").textContent = crit + high;
-      document.getElementById("kpi-crit-sub").textContent = `${crit} Critical · ${high} High`;
-      document.getElementById("kpi-drift").textContent = driftOpen;
-      document.getElementById("kpi-assets").textContent = state.targets.length;
-      document.getElementById("kpi-providers-sub").textContent = `${uniqueProviders} Clouds`;
-      document.getElementById("kpi-score").textContent = score;
-      document.getElementById("kpi-score-label").textContent = score >= 80 ? "สถานะดี (Low Exposure)" : score >= 50 ? "เสี่ยงปานกลาง" : "ความเสี่ยงสูง — มีพอร์ตวิกฤตเปิด";
-      document.getElementById("tab-count-exposures").textContent = open.length;
-      document.getElementById("tab-count-targets").textContent = state.targets.length;
-      document.getElementById("tab-count-drift").textContent = state.drift.length;
-      document.getElementById("last-scan-chip").textContent = `Scan: ${state.scanId}`;
+    function renderJobBanner() {
+      const job = state.latestJob;
+      const banner = document.getElementById("scan-banner");
+      const cancelBtn = document.getElementById("btn-cancel-job");
+      if (!job || !["QUEUED", "RUNNING"].includes(job.status)) {
+        banner.classList.add("hidden");
+        cancelBtn.classList.add("hidden");
+        return;
+      }
+      banner.classList.remove("hidden");
+      cancelBtn.classList.toggle("hidden", !isAdmin());
+      const pct = job.total_targets > 0 ? Math.min(99, Math.round((job.processed_targets / job.total_targets) * 100)) : 10;
+      document.getElementById("scan-stage-badge").textContent = job.stage || job.status;
+      document.getElementById("scan-status-text").textContent =
+        `[${job.engine_used}] สแกนแล้ว ${job.processed_targets.toLocaleString()} / ${job.total_targets.toLocaleString()} IPs · พบพอร์ตเปิด ${job.open_ports_found.toLocaleString()} พอร์ต (${job.rate_pps} pps)`;
+      document.getElementById("scan-pct").textContent = `${pct}%`;
+      document.getElementById("scan-bar").style.width = `${Math.max(6, pct)}%`;
     }
 
-    function renderCharts() {
-      const open = state.findings.filter(f => f.status === "OPEN");
-      const providers = ["INET Cloud", "AWS", "GCP", "Azure"];
-      const maxProv = Math.max(1, ...providers.map(p => open.filter(f => f.cloud_provider === p).length));
-      document.getElementById("chart-providers").innerHTML = providers.map(p => {
-        const list = open.filter(f => f.cloud_provider === p);
-        const cCrit = list.filter(f => f.severity === "CRITICAL").length;
-        const cHigh = list.filter(f => f.severity === "HIGH").length;
-        const cOther = list.length - cCrit - cHigh;
-        return `
-          <button type="button" data-quick-prov="${p}" class="w-full text-left group cursor-pointer">
-            <div class="flex items-center justify-between text-xs mb-1">
-              <span class="font-medium group-hover:underline">${p}</span>
-              <span class="font-mono text-[var(--muted-foreground)]">${list.length} open (${cCrit} Crit / ${cHigh} High)</span>
-            </div>
-            <div class="w-full h-2.5 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden flex">
-              <div style="width:${(cCrit / maxProv) * 100}%; background:var(--error)"></div>
-              <div style="width:${(cHigh / maxProv) * 100}%; background:var(--warning)"></div>
-              <div style="width:${(cOther / maxProv) * 100}%; background:var(--chart-3)"></div>
-            </div>
-          </button>`;
-      }).join("");
-      document.querySelectorAll("[data-quick-prov]").forEach(btn => btn.addEventListener("click", () => {
-        document.getElementById("filter-provider").value = btn.dataset.quickProv;
-        document.getElementById("filter-status").value = "OPEN";
-        renderFindings();
-      }));
-
-      const svcMap = {};
-      open.forEach(f => {
-        const key = `${f.service} (:${f.port})`;
-        if (!svcMap[key]) svcMap[key] = { label: key, count: 0, severity: f.severity, port: f.port };
-        svcMap[key].count += 1;
-      });
-      const topSvcs = Object.values(svcMap).sort((a, b) => (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) || (b.count - a.count)).slice(0, 6);
-      const maxSvc = Math.max(1, ...topSvcs.map(s => s.count));
-      document.getElementById("chart-services").innerHTML = topSvcs.length ? topSvcs.map(s => `
-        <button type="button" data-quick-port="${s.port}" class="w-full text-left flex items-center gap-3 text-xs hover:opacity-85 cursor-pointer">
-          <span class="w-40 sm:w-48 truncate font-medium">${escapeHtml(s.label)}</span>
-          <div class="flex-1 h-2 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden">
-            <div class="h-full rounded-full" style="width:${(s.count / maxSvc) * 100}%; background:${s.severity === 'CRITICAL' ? 'var(--error)' : s.severity === 'HIGH' ? 'var(--warning)' : 'var(--chart-3)'}"></div>
-          </div>
-          <span class="font-mono w-6 text-right tabular-nums">${s.count}</span>
-        </button>`).join("") : `<div class="text-xs text-[var(--muted-foreground)] py-4 text-center">ไม่พบพอร์ตเสี่ยงสถานะ Open</div>`;
-      document.querySelectorAll("[data-quick-port]").forEach(btn => btn.addEventListener("click", () => {
-        document.getElementById("search-input").value = btn.dataset.quickPort;
-        renderFindings();
-      }));
+    function startJobPolling() {
+      stopJobPolling();
+      if (!state.apiAvailable) return;
+      state.jobPollTimer = setInterval(async () => {
+        const res = await apiFetch("/api/scans/jobs/latest");
+        if (!res.ok) return;
+        const data = await res.json();
+        const prevStatus = state.latestJob?.status;
+        state.latestJob = data.job;
+        renderJobBanner();
+        if (!data.job || !["QUEUED", "RUNNING"].includes(data.job.status)) {
+          stopJobPolling();
+          if (prevStatus && ["QUEUED", "RUNNING"].includes(prevStatus)) {
+            await hydrateOverview();
+            showToast(data.job?.status === "COMPLETED" ? `สแกนเสร็จสมบูรณ์ (${data.job.scan_id || ''})` : `งานสแกนสิ้นสุด: ${data.job?.status || ''}`);
+          }
+        }
+      }, 2000);
+    }
+    function stopJobPolling() {
+      if (state.jobPollTimer) { clearInterval(state.jobPollTimer); state.jobPollTimer = null; }
     }
 
-    function getFilteredFindings() {
-      const q = document.getElementById("search-input").value.trim().toLowerCase();
+    async function loadFindingsPage(page = 1) {
+      const q = document.getElementById("search-input").value.trim();
       const prov = document.getElementById("filter-provider").value;
       const sev = document.getElementById("filter-severity").value;
       const status = document.getElementById("filter-status").value;
       const driftOnly = document.getElementById("filter-drift-only").checked;
-      return state.findings.filter(f => {
+
+      if (state.apiAvailable) {
+        const params = new URLSearchParams({ page: String(page), page_size: "50", search: q, provider: prov, severity: sev, status, drift_only: String(driftOnly) });
+        const res = await apiFetch(`/api/findings/page?${params}`);
+        if (res.ok) {
+          state.findingsPage = await res.json();
+          renderFindings();
+        }
+        return;
+      }
+      // Local filter fallback for standalone preview artifact
+      const filtered = INITIAL_FINDINGS.filter(f => {
         if (prov !== "All" && f.cloud_provider !== prov) return false;
         if (sev !== "All" && f.severity !== sev) return false;
         if (status !== "All" && f.status !== status) return false;
         if (driftOnly && !f.is_new_drift) return false;
-        if (q) {
-          const hay = `${f.public_ip} ${f.port} ${f.resource_name} ${f.service} ${f.owner} ${f.team} ${f.changed_by} ${f.firewall_ref} ${f.account_or_vdc} ${f.cloud_provider}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
+        if (q && !`${f.public_ip} ${f.port} ${f.resource_name} ${f.service} ${f.owner}`.toLowerCase().includes(q.toLowerCase())) return false;
         return true;
-      }).sort((a, b) => (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) || (b.is_new_drift - a.is_new_drift));
+      });
+      state.findingsPage = { items: filtered, total: filtered.length, page: 1, page_size: 50, total_pages: 1 };
+      renderFindings();
     }
 
     function renderFindings() {
-      const items = getFilteredFindings();
+      const fp = state.findingsPage;
+      const items = fp.items || [];
       const tbody = document.getElementById("findings-tbody");
       const mobile = document.getElementById("findings-mobile");
       const empty = document.getElementById("findings-empty");
+
+      document.getElementById("findings-page-info").textContent = `หน้า ${fp.page} / ${fp.total_pages} (${fp.total.toLocaleString()} รายการ)`;
+      document.getElementById("btn-f-prev").disabled = fp.page <= 1;
+      document.getElementById("btn-f-next").disabled = fp.page >= fp.total_pages;
+
       if (!items.length) { tbody.innerHTML = ""; mobile.innerHTML = ""; empty.classList.remove("hidden"); return; }
       empty.classList.add("hidden");
+
       tbody.innerHTML = items.map(f => `
         <tr class="hover:bg-[var(--background)]/60 transition">
           <td class="py-3 px-4 align-top whitespace-nowrap">
@@ -1249,6 +1139,7 @@
             <button type="button" data-open-detail="${f.finding_id}" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">ดูรายละเอียด</button>
           </td>
         </tr>`).join("");
+
       mobile.innerHTML = items.map(f => `
         <div class="p-3.5 space-y-2 text-xs">
           <div class="flex items-center justify-between gap-2">
@@ -1261,23 +1152,46 @@
             <button type="button" data-open-detail="${f.finding_id}" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer shrink-0">ดูรายละเอียด</button>
           </div>
         </div>`).join("");
+
       document.querySelectorAll("[data-open-detail]").forEach(b => b.addEventListener("click", () => openDetail(b.dataset.openDetail)));
     }
 
+    async function loadTargetsPage(page = 1) {
+      const q = document.getElementById("target-search").value.trim();
+      const prov = document.getElementById("target-filter-prov").value;
+      const tier = document.getElementById("target-filter-tier").value;
+      if (state.apiAvailable) {
+        const params = new URLSearchParams({ page: String(page), page_size: "50", search: q, provider: prov, tier });
+        const res = await apiFetch(`/api/targets/page?${params}`);
+        if (res.ok) {
+          state.targetsPage = await res.json();
+          renderTargets();
+        }
+        return;
+      }
+      renderTargets();
+    }
+
     function renderTargets() {
+      const tp = state.targetsPage;
       const admin = isAdmin();
-      document.getElementById("targets-total-label").textContent = `${state.targets.length} Public IPs`;
-      document.getElementById("targets-tbody").innerHTML = state.targets.map(t => `
+      document.getElementById("targets-total-label").textContent = `${tp.total.toLocaleString()} Public IPs`;
+      document.getElementById("targets-page-info").textContent = `หน้า ${tp.page} / ${tp.total_pages} (${tp.total.toLocaleString()} IPs)`;
+      document.getElementById("btn-t-prev").disabled = tp.page <= 1;
+      document.getElementById("btn-t-next").disabled = tp.page >= tp.total_pages;
+
+      document.getElementById("targets-tbody").innerHTML = (tp.items || []).map(t => `
         <tr class="hover:bg-[var(--background)]/60">
           <td class="py-2.5 px-4 font-mono font-semibold">${escapeHtml(t.public_ip)}</td>
+          <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded font-semibold ${t.tier === 'CRITICAL' ? 'sev-HIGH' : 'provider-custom'}">${escapeHtml(t.tier || 'STANDARD')}</span></td>
           <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded font-medium ${providerClass(t.cloud_provider)}">${escapeHtml(t.cloud_provider)}</span> <span class="text-[var(--muted-foreground)] font-mono ml-1">${escapeHtml(t.region)}</span></td>
           <td class="py-2.5 px-4"><div class="font-medium">${escapeHtml(t.resource_name)}</div><div class="text-[var(--muted-foreground)] font-mono">${escapeHtml(t.account_or_vdc)}</div></td>
-          <td class="py-2.5 px-4"><div>${escapeHtml(t.owner)}</div><div class="text-[var(--muted-foreground)]">${escapeHtml(t.team)}</div></td>
-          <td class="py-2.5 px-4 font-mono text-[var(--muted-foreground)]">${escapeHtml(t.firewall_ref)}</td>
+          <td class="py-2.5 px-4"><div>${escapeHtml(t.owner)}</div><div class="text-[var(--muted-foreground)] font-mono">${escapeHtml(t.firewall_ref)}</div></td>
           <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
             ${admin ? `<button type="button" data-scan-ip="${escapeHtml(t.public_ip)}" class="px-2.5 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">สแกนทันที</button><button type="button" data-del-target="${escapeHtml(t.asset_id)}" class="px-2 py-1 text-[var(--error)] hover:underline cursor-pointer">ลบ</button>` : `<span class="text-[var(--muted-foreground)]">Read-only</span>`}
           </td>
         </tr>`).join("");
+
       document.querySelectorAll("[data-scan-ip]").forEach(btn => btn.addEventListener("click", () => runSingleIpScan(btn.dataset.scanIp)));
       document.querySelectorAll("[data-del-target]").forEach(btn => btn.addEventListener("click", () => deleteTarget(btn.dataset.delTarget)));
     }
@@ -1324,15 +1238,87 @@
         </div>`).join("") : `<div class="text-xs text-[var(--muted-foreground)]">ยังไม่มีรายการ Allowlist</div>`;
       document.querySelectorAll("[data-revoke-allow]").forEach(btn => btn.addEventListener("click", async () => {
         const id = btn.dataset.revokeAllow;
-        if (state.apiAvailable) await fetch(`/api/allowlist/${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (state.apiAvailable) await apiFetch(`/api/allowlist/${encodeURIComponent(id)}`, { method: "DELETE" });
         state.allowlist = state.allowlist.filter(a => a.id !== id);
-        renderAll();
-        showToast("เพิกถอนรายการ Allowlist แล้ว");
+        renderAll(); showToast("เพิกถอนรายการ Allowlist แล้ว");
       }));
     }
 
+    function renderMySecurity() {
+      const u = state.currentUser;
+      if (!u) return;
+      const badge = document.getElementById("my-2fa-badge");
+      badge.textContent = u.totp_enabled ? "เปิดใช้งานแล้ว (2FA ON)" : "ยังไม่เปิดใช้งาน";
+      badge.className = `text-xs font-semibold px-2 py-0.5 rounded shrink-0 ${u.totp_enabled ? 'sev-LOW' : 'sev-HIGH'}`;
+      document.getElementById("box-2fa-off").classList.toggle("hidden", !!u.totp_enabled);
+      document.getElementById("box-2fa-on").classList.toggle("hidden", !u.totp_enabled);
+      document.getElementById("my-2fa-user").textContent = u.username;
+    }
+
+    function renderUsersTable() {
+      document.getElementById("tab-count-users").textContent = isAdmin() ? state.users.length : "บัญชีฉัน";
+      if (!isAdmin()) return;
+      document.getElementById("users-count-label").textContent = `${state.users.length} users`;
+      document.getElementById("users-tbody").innerHTML = state.users.map(u => {
+        const isSelf = state.currentUser && u.user_id === state.currentUser.user_id;
+        return `
+          <tr class="hover:bg-[var(--background)]/60">
+            <td class="py-2.5 px-4"><div class="font-semibold font-mono">${escapeHtml(u.username)} ${isSelf ? '<span class="text-[var(--muted-foreground)] font-sans">(คุณ)</span>' : ''}</div><div class="text-[var(--muted-foreground)]">${escapeHtml(u.display_name)}</div></td>
+            <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded font-semibold ${u.role === 'ADMIN' ? 'provider-inet' : 'provider-custom'}">${u.role}</span></td>
+            <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded font-medium ${u.totp_enabled ? 'sev-LOW' : 'sev-HIGH'}">${u.totp_enabled ? '2FA ON' : 'OFF'}</span></td>
+            <td class="py-2.5 px-4 whitespace-nowrap"><span class="${u.is_active ? 'text-[var(--success)]' : 'text-[var(--error)]'} font-medium">● ${u.is_active ? 'Active' : 'Disabled'}</span></td>
+            <td class="py-2.5 px-4 font-mono text-[var(--muted-foreground)] whitespace-nowrap">${escapeHtml(u.last_login_at ? u.last_login_at.slice(0, 16).replace('T', ' ') : '-')}</td>
+            <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
+              <button type="button" data-u-role="${u.user_id}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">เป็น ${u.role === 'ADMIN' ? 'Viewer' : 'Admin'}</button>
+              <button type="button" data-u-pw="${u.user_id}" data-u-name="${escapeHtml(u.username)}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">รีเซ็ตรหัส</button>
+              ${u.totp_enabled ? `<button type="button" data-u-r2fa="${u.user_id}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--warning)] cursor-pointer">รีเซ็ต 2FA</button>` : ''}
+              ${!isSelf ? `<button type="button" data-u-toggle="${u.user_id}" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">${u.is_active ? 'ระงับ' : 'เปิดใช้'}</button>` : ''}
+              ${!isSelf ? `<button type="button" data-u-del="${u.user_id}" class="px-2 py-1 text-[var(--error)] hover:underline cursor-pointer">ลบ</button>` : ''}
+            </td>
+          </tr>`;
+      }).join("");
+
+      document.querySelectorAll("[data-u-role]").forEach(b => b.addEventListener("click", () => {
+        const u = state.users.find(x => x.user_id === b.dataset.uRole);
+        if (u) adminUpdateUser(u.user_id, { role: u.role === "ADMIN" ? "VIEWER" : "ADMIN" }, "เปลี่ยนสิทธิ์ผู้ใช้งานแล้ว");
+      }));
+      document.querySelectorAll("[data-u-toggle]").forEach(b => b.addEventListener("click", () => {
+        const u = state.users.find(x => x.user_id === b.dataset.uToggle);
+        if (u) adminUpdateUser(u.user_id, { is_active: !u.is_active }, u.is_active ? "ระงับบัญชีแล้ว" : "เปิดใช้งานบัญชีแล้ว");
+      }));
+      document.querySelectorAll("[data-u-r2fa]").forEach(b => b.addEventListener("click", () => adminUpdateUser(b.dataset.uR2fa, { reset_2fa: true }, "รีเซ็ต 2FA แล้ว")));
+      document.querySelectorAll("[data-u-pw]").forEach(b => b.addEventListener("click", () => {
+        state.resetPwTargetUserId = b.dataset.uPw;
+        document.getElementById("reset-pw-user").textContent = b.dataset.uName;
+        document.getElementById("reset-pw-input").value = "";
+        document.getElementById("reset-pw-modal").classList.remove("hidden");
+      }));
+      document.querySelectorAll("[data-u-del]").forEach(b => b.addEventListener("click", async () => {
+        const uid = b.dataset.uDel;
+        if (state.apiAvailable) {
+          const res = await apiFetch(`/api/users/${encodeURIComponent(uid)}`, { method: "DELETE" });
+          if (!res.ok) return showToast((await res.json().catch(() => ({}))).detail || "ลบไม่สำเร็จ");
+        }
+        state.users = state.users.filter(x => x.user_id !== uid);
+        renderUsersTable(); showToast("ลบผู้ใช้งานแล้ว");
+      }));
+    }
+
+    async function adminUpdateUser(userId, body, msg) {
+      if (state.apiAvailable) {
+        const res = await apiFetch(`/api/users/${encodeURIComponent(userId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!res.ok) return showToast((await res.json().catch(() => ({}))).detail || "อัปเดตไม่สำเร็จ");
+        const updated = await res.json();
+        state.users = state.users.map(u => u.user_id === userId ? updated : u);
+        if (state.currentUser?.user_id === userId) state.currentUser = updated;
+      } else {
+        state.users = state.users.map(u => u.user_id === userId ? { ...u, ...(body.role ? { role: body.role } : {}), ...(body.is_active !== undefined ? { is_active: body.is_active } : {}), ...(body.reset_2fa ? { totp_enabled: false } : {}) } : u);
+      }
+      applyRBAC(); renderMySecurity(); renderUsersTable(); showToast(msg);
+    }
+
     function openDetail(findingId) {
-      const f = state.findings.find(x => x.finding_id === findingId);
+      const f = (state.findingsPage.items || []).find(x => x.finding_id === findingId);
       if (!f) return;
       state.selectedFindingId = findingId;
       document.getElementById("d-severity").textContent = f.severity;
@@ -1356,17 +1342,13 @@
       document.getElementById("form-allowlist").classList.add("hidden");
       document.getElementById("detail-overlay").classList.remove("hidden");
     }
-
-    function closeDetail() {
-      document.getElementById("detail-overlay").classList.add("hidden");
-      state.selectedFindingId = null;
-    }
+    function closeDetail() { document.getElementById("detail-overlay").classList.add("hidden"); state.selectedFindingId = null; }
 
     function renderAll() {
       applyRBAC();
       renderScheduler();
-      renderKPIs();
-      renderCharts();
+      renderJobBanner();
+      renderStatsAndCharts();
       renderFindings();
       renderTargets();
       renderDrift();
@@ -1375,19 +1357,14 @@
       renderUsersTable();
     }
 
-    // ---------------- Auth Event Handlers ----------------
+    // ---------------- Auth Handlers ----------------
     document.getElementById("form-login").addEventListener("submit", async (e) => {
       e.preventDefault();
       showAuthError("");
       const username = document.getElementById("login-username").value.trim();
       const password = document.getElementById("login-password").value;
-
       if (state.apiAvailable) {
-        const res = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password })
-        });
+        const res = await apiFetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showAuthError(data.detail || "เข้าสู่ระบบไม่สำเร็จ");
         if (data.status === "2fa_required") {
@@ -1399,23 +1376,13 @@
           document.getElementById("mfa-code").focus();
           return;
         }
+        if (data.token) { state.authToken = data.token; sessionStorage.setItem("cp_token", data.token); }
         state.currentUser = data.user;
         await hydrateOverview();
         showAppShell();
         return;
       }
-
-      // Preview mode simulation
-      const found = state.users.find(u => u.username.toLowerCase() === username.toLowerCase()) || state.users[0];
-      if (found.totp_enabled) {
-        state.mfaToken = found.user_id;
-        document.getElementById("mfa-user-label").textContent = found.username;
-        document.getElementById("form-login").classList.add("hidden");
-        document.getElementById("form-2fa-verify").classList.remove("hidden");
-        document.getElementById("mfa-code").value = "";
-        return;
-      }
-      state.currentUser = found;
+      state.currentUser = state.users.find(u => u.username.toLowerCase() === username.toLowerCase()) || state.users[0];
       showAppShell();
     });
 
@@ -1424,55 +1391,39 @@
       showAuthError("");
       const code = document.getElementById("mfa-code").value.trim();
       if (state.apiAvailable) {
-        const res = await fetch("/api/auth/verify-2fa", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mfa_token: state.mfaToken, code })
-        });
+        const res = await apiFetch("/api/auth/verify-2fa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mfa_token: state.mfaToken, code }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showAuthError(data.detail || "รหัส 2FA ไม่ถูกต้อง");
+        if (data.token) { state.authToken = data.token; sessionStorage.setItem("cp_token", data.token); }
         state.currentUser = data.user;
         await hydrateOverview();
         showAppShell();
         return;
       }
-      state.currentUser = state.users.find(u => u.user_id === state.mfaToken) || state.users[0];
+      state.currentUser = state.users[0];
       showAppShell();
     });
 
-    document.getElementById("btn-back-login").addEventListener("click", () => {
-      document.getElementById("form-2fa-verify").classList.add("hidden");
-      document.getElementById("form-login").classList.remove("hidden");
-      showAuthError("");
-    });
-
-    document.getElementById("btn-demo-admin").addEventListener("click", () => {
-      state.currentUser = state.users.find(u => u.role === "ADMIN") || state.users[0];
-      showAppShell();
-    });
-    document.getElementById("btn-demo-viewer").addEventListener("click", () => {
-      state.currentUser = state.users.find(u => u.role === "VIEWER") || state.users[1];
-      showAppShell();
-    });
-
+    document.getElementById("btn-back-login").addEventListener("click", () => { document.getElementById("form-2fa-verify").classList.add("hidden"); document.getElementById("form-login").classList.remove("hidden"); showAuthError(""); });
+    document.getElementById("btn-demo-admin").addEventListener("click", () => { state.currentUser = state.users[0]; showAppShell(); });
+    document.getElementById("btn-demo-viewer").addEventListener("click", () => { state.currentUser = state.users[1]; showAppShell(); });
     document.getElementById("btn-logout").addEventListener("click", async () => {
-      if (state.apiAvailable) await fetch("/api/auth/logout", { method: "POST" });
-      state.currentUser = null;
+      if (state.apiAvailable) await apiFetch("/api/auth/logout", { method: "POST" });
+      state.authToken = null; sessionStorage.removeItem("cp_token"); state.currentUser = null;
       document.getElementById("login-password").value = "";
-      showAuthScreen();
-      showToast("ออกจากระบบแล้ว");
+      showAuthScreen(); showToast("ออกจากระบบแล้ว");
     });
 
     // ---------------- 2FA & Password Self-Service ----------------
     document.getElementById("btn-start-2fa").addEventListener("click", async () => {
       if (state.apiAvailable) {
-        const res = await fetch("/api/auth/2fa/setup", { method: "POST" });
+        const res = await apiFetch("/api/auth/2fa/setup", { method: "POST" });
         const data = await res.json();
         document.getElementById("qr-container").innerHTML = data.qr_svg;
         document.getElementById("totp-secret-text").textContent = data.secret;
       } else {
-        document.getElementById("qr-container").innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><rect x="2" y="2" width="5" height="5" fill="#000"/><rect x="14" y="2" width="5" height="5" fill="#000"/><rect x="2" y="14" width="5" height="5" fill="#000"/><rect x="9" y="9" width="3" height="3" fill="#000"/></svg>';
-        document.getElementById("totp-secret-text").textContent = "JBSWY3DPEHPK3PXP (Preview Mode)";
+        document.getElementById("qr-container").innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><rect x="2" y="2" width="5" height="5" fill="#000"/><rect x="14" y="2" width="5" height="5" fill="#000"/><rect x="2" y="14" width="5" height="5" fill="#000"/></svg>';
+        document.getElementById("totp-secret-text").textContent = "JBSWY3DPEHPK3PXP (Preview)";
       }
       document.getElementById("box-2fa-setup").classList.remove("hidden");
     });
@@ -1481,146 +1432,112 @@
       e.preventDefault();
       const code = document.getElementById("setup-totp-code").value.trim();
       if (state.apiAvailable) {
-        const res = await fetch("/api/auth/2fa/enable", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code })
-        });
+        const res = await apiFetch("/api/auth/2fa/enable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showToast(data.detail || "รหัส 6 หลักไม่ถูกต้อง");
         state.currentUser = data.user;
         state.users = state.users.map(u => u.user_id === data.user.user_id ? data.user : u);
-      } else {
-        state.currentUser.totp_enabled = true;
-      }
+      } else { state.currentUser.totp_enabled = true; }
       document.getElementById("box-2fa-setup").classList.add("hidden");
       document.getElementById("setup-totp-code").value = "";
-      renderAll();
-      showToast("เปิดใช้งาน 2FA สำเร็จแล้ว!");
+      renderAll(); showToast("เปิดใช้งาน 2FA สำเร็จแล้ว!");
     });
 
-    document.getElementById("btn-toggle-disable-2fa").addEventListener("click", () => {
-      document.getElementById("form-disable-2fa").classList.toggle("hidden");
-    });
-
+    document.getElementById("btn-toggle-disable-2fa").addEventListener("click", () => document.getElementById("form-disable-2fa").classList.toggle("hidden"));
     document.getElementById("form-disable-2fa").addEventListener("submit", async (e) => {
       e.preventDefault();
       const password = document.getElementById("dis-2fa-pass").value;
       const code = document.getElementById("dis-2fa-code").value.trim();
       if (state.apiAvailable) {
-        const res = await fetch("/api/auth/2fa/disable", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password, code })
-        });
+        const res = await apiFetch("/api/auth/2fa/disable", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password, code }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showToast(data.detail || "ปิด 2FA ไม่สำเร็จ");
         state.currentUser = data.user;
-        state.users = state.users.map(u => u.user_id === data.user.user_id ? data.user : u);
-      } else {
-        state.currentUser.totp_enabled = false;
-      }
+      } else { state.currentUser.totp_enabled = false; }
       document.getElementById("form-disable-2fa").classList.add("hidden");
-      document.getElementById("dis-2fa-pass").value = "";
-      document.getElementById("dis-2fa-code").value = "";
-      renderAll();
-      showToast("ปิดใช้งาน 2FA แล้ว");
+      renderAll(); showToast("ปิดใช้งาน 2FA แล้ว");
     });
 
     document.getElementById("form-change-password").addEventListener("submit", async (e) => {
       e.preventDefault();
       const cur = document.getElementById("cp-current").value;
       const nw = document.getElementById("cp-new").value;
-      const cf = document.getElementById("cp-confirm").value;
-      if (nw !== cf) return showToast("รหัสผ่านใหม่ทั้ง 2 ช่องไม่ตรงกัน");
+      if (nw !== document.getElementById("cp-confirm").value) return showToast("รหัสผ่านใหม่ทั้ง 2 ช่องไม่ตรงกัน");
       if (state.apiAvailable) {
-        const res = await fetch("/api/auth/change-password", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ current_password: cur, new_password: nw })
-        });
+        const res = await apiFetch("/api/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current_password: cur, new_password: nw }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showToast(data.detail || "เปลี่ยนรหัสผ่านไม่สำเร็จ");
         state.currentUser = data.user;
-      } else {
-        state.currentUser.must_change_password = false;
-      }
-      document.getElementById("cp-current").value = "";
-      document.getElementById("cp-new").value = "";
-      document.getElementById("cp-confirm").value = "";
-      applyRBAC();
-      showToast("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว");
+      } else { state.currentUser.must_change_password = false; }
+      document.getElementById("cp-current").value = ""; document.getElementById("cp-new").value = ""; document.getElementById("cp-confirm").value = "";
+      applyRBAC(); showToast("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว");
     });
 
-    // ---------------- Admin Create / Reset User ----------------
+    // ---------------- Admin User Create / Reset ----------------
     document.getElementById("form-create-user").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const payload = {
-        username: document.getElementById("nu-username").value.trim(),
-        display_name: document.getElementById("nu-display").value.trim(),
-        password: document.getElementById("nu-password").value,
-        role: document.getElementById("nu-role").value
-      };
+      const payload = { username: document.getElementById("nu-username").value.trim(), display_name: document.getElementById("nu-display").value.trim(), password: document.getElementById("nu-password").value, role: document.getElementById("nu-role").value };
       if (state.apiAvailable) {
-        const res = await fetch("/api/users", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
+        const res = await apiFetch("/api/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) return showToast(data.detail || "สร้างผู้ใช้งานไม่สำเร็จ");
+        if (!res.ok) return showToast(data.detail || "สร้างไม่สำเร็จ");
         state.users.push(data);
       } else {
-        state.users.push({
-          user_id: `usr-${Date.now().toString().slice(-5)}`,
-          username: payload.username.toLowerCase(),
-          display_name: payload.display_name || payload.username,
-          role: payload.role,
-          is_active: true,
-          must_change_password: true,
-          totp_enabled: false,
-          created_at: new Date().toISOString(),
-          last_login_at: null
-        });
+        state.users.push({ user_id: `usr-${Date.now().toString().slice(-5)}`, username: payload.username, display_name: payload.display_name || payload.username, role: payload.role, is_active: true, must_change_password: true, totp_enabled: false, created_at: new Date().toISOString(), last_login_at: null });
       }
-      document.getElementById("nu-username").value = "";
-      document.getElementById("nu-display").value = "";
-      document.getElementById("nu-password").value = "";
-      renderUsersTable();
-      showToast(`สร้างผู้ใช้งาน ${payload.username} (${payload.role}) แล้ว`);
+      document.getElementById("nu-username").value = ""; document.getElementById("nu-display").value = ""; document.getElementById("nu-password").value = "";
+      renderUsersTable(); showToast(`สร้างผู้ใช้งาน ${payload.username} แล้ว`);
     });
-
     document.getElementById("btn-cancel-reset-pw").addEventListener("click", () => document.getElementById("reset-pw-modal").classList.add("hidden"));
     document.getElementById("form-admin-reset-pw").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const pw = document.getElementById("reset-pw-input").value;
-      await adminUpdateUser(state.resetPwTargetUserId, { new_password: pw }, "รีเซ็ตรหัสผ่านให้ผู้ใช้แล้ว");
+      await adminUpdateUser(state.resetPwTargetUserId, { new_password: document.getElementById("reset-pw-input").value }, "รีเซ็ตรหัสผ่านแล้ว");
       document.getElementById("reset-pw-modal").classList.add("hidden");
     });
 
-    // ---------------- Targets, Scheduler, Scans, Findings Handlers ----------------
-    document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+    // ---------------- Targets, Scheduler, Pagination, Scans ----------------
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
     document.getElementById("btn-quick-add-ip").addEventListener("click", () => { switchTab("targets"); document.getElementById("t-ip").focus(); });
     document.getElementById("polling-status-chip").addEventListener("click", () => switchTab("targets"));
     document.getElementById("btn-user-profile").addEventListener("click", () => switchTab("users"));
     document.getElementById("btn-go-security").addEventListener("click", () => switchTab("users"));
+
+    document.getElementById("btn-f-prev").addEventListener("click", () => loadFindingsPage(Math.max(1, state.findingsPage.page - 1)));
+    document.getElementById("btn-f-next").addEventListener("click", () => loadFindingsPage(Math.min(state.findingsPage.total_pages, state.findingsPage.page + 1)));
+    document.getElementById("btn-t-prev").addEventListener("click", () => loadTargetsPage(Math.max(1, state.targetsPage.page - 1)));
+    document.getElementById("btn-t-next").addEventListener("click", () => loadTargetsPage(Math.min(state.targetsPage.total_pages, state.targetsPage.page + 1)));
+
+    const debouncedFindings = debounce(() => loadFindingsPage(1), 250);
+    document.getElementById("search-input").addEventListener("input", debouncedFindings);
+    ["filter-provider", "filter-severity", "filter-status", "filter-drift-only"].forEach(id => document.getElementById(id).addEventListener("change", () => loadFindingsPage(1)));
+    document.getElementById("btn-toggle-filters").addEventListener("click", () => { const el = document.getElementById("filter-controls"); el.classList.toggle("hidden"); el.classList.toggle("flex"); });
+    document.getElementById("btn-reset-filters").addEventListener("click", () => {
+      document.getElementById("search-input").value = ""; document.getElementById("filter-provider").value = "All";
+      document.getElementById("filter-severity").value = "All"; document.getElementById("filter-status").value = "OPEN";
+      document.getElementById("filter-drift-only").checked = false; loadFindingsPage(1);
+    });
+
+    const debouncedTargets = debounce(() => loadTargetsPage(1), 250);
+    document.getElementById("target-search").addEventListener("input", debouncedTargets);
+    document.getElementById("target-filter-prov").addEventListener("change", () => loadTargetsPage(1));
+    document.getElementById("target-filter-tier").addEventListener("change", () => loadTargetsPage(1));
 
     document.getElementById("form-scheduler").addEventListener("submit", async (e) => {
       e.preventDefault();
       const payload = {
         enabled: document.getElementById("sched-enabled").checked,
         interval_minutes: parseInt(document.getElementById("sched-interval").value, 10),
-        mode: document.getElementById("sched-mode").value
+        mode: "live_tcp",
+        target_tier: document.getElementById("sched-tier").value,
+        rate_pps: parseInt(document.getElementById("sched-rate").value, 10) || 1500,
+        concurrency: parseInt(document.getElementById("sched-conc").value, 10) || 200
       };
       if (state.apiAvailable) {
-        const res = await fetch("/api/scheduler", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const res = await apiFetch("/api/scheduler", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         if (!res.ok) return showToast("ต้องใช้สิทธิ์ Admin");
         state.scheduler = await res.json();
-      } else {
-        state.scheduler = { ...state.scheduler, ...payload };
-      }
-      renderScheduler();
-      showToast(payload.enabled ? `ตั้งเวลา Polling ทุก ${payload.interval_minutes} นาทีแล้ว` : "ปิด Auto-Scan แล้ว");
+      } else { state.scheduler = { ...state.scheduler, ...payload }; }
+      renderScheduler(); showToast("บันทึกการตั้งค่า High-Scale & Auto-Scan แล้ว");
     });
 
     document.getElementById("form-add-target").addEventListener("submit", async (e) => {
@@ -1628,26 +1545,24 @@
       const payload = {
         public_ip: document.getElementById("t-ip").value.trim(),
         cloud_provider: document.getElementById("t-provider").value,
+        tier: document.getElementById("t-tier").value,
         resource_name: document.getElementById("t-name").value.trim(),
-        account_or_vdc: document.getElementById("t-vdc").value.trim(),
-        region: document.getElementById("t-region").value.trim(),
         owner: document.getElementById("t-owner").value.trim() || "unassigned@company.co.th",
-        team: "Infra Ops",
+        account_or_vdc: document.getElementById("t-vdc").value.trim(),
+        region: "TH-BKK-IDC3", team: "Infra Ops",
         firewall_ref: document.getElementById("t-fw").value.trim() || "edge-gw-default"
       };
       if (state.apiAvailable) {
-        const res = await fetch("/api/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const res = await apiFetch("/api/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showToast(data.detail || "เพิ่ม IP ไม่สำเร็จ");
-        state.targets = [...data.targets, ...state.targets];
-        showToast(`เพิ่ม ${data.added_count} Public IP เข้าระบบแล้ว`);
+        showToast(`เพิ่ม ${data.added_count.toLocaleString()} Public IPs แล้ว (รวม ${data.total_targets.toLocaleString()} IPs)`);
+        await hydrateOverview();
       } else {
-        state.targets.unshift({ asset_id: `tgt-${Date.now().toString().slice(-5)}`, ...payload, resource_name: payload.resource_name || `host-${payload.public_ip}` });
-        showToast(`เพิ่ม ${payload.public_ip} แล้ว`);
+        state.targetsPage.items.unshift({ asset_id: `tgt-${Date.now()}`, ...payload, resource_name: payload.resource_name || `host-${payload.public_ip}` });
+        state.targetsPage.total++; renderAll(); showToast(`เพิ่ม ${payload.public_ip} แล้ว`);
       }
-      document.getElementById("t-ip").value = "";
-      document.getElementById("t-name").value = "";
-      renderAll();
+      document.getElementById("t-ip").value = ""; document.getElementById("t-name").value = "";
     });
 
     document.getElementById("form-bulk-targets").addEventListener("submit", async (e) => {
@@ -1655,112 +1570,81 @@
       const lines = document.getElementById("bulk-lines").value.trim();
       if (!lines) return;
       if (state.apiAvailable) {
-        const res = await fetch("/api/targets/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines }) });
+        const res = await apiFetch("/api/targets/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines }) });
         const data = await res.json();
-        state.targets = [...(data.targets || []), ...state.targets];
-        showToast(`นำเข้าสำเร็จ ${data.added_count} Public IPs`);
-      } else {
-        let count = 0;
-        lines.split(/\r?\n/).forEach(l => {
-          const p = l.split(",").map(x => x.trim());
-          if (!p[0]) return;
-          state.targets.unshift({ asset_id: `tgt-${Date.now().toString().slice(-4)}-${count}`, public_ip: p[0], resource_name: p[1] || `host-${p[0]}`, owner: p[2] || "unassigned@company.co.th", cloud_provider: p[3] || "INET Cloud", account_or_vdc: "manual", region: "TH-BKK-IDC3", team: "Infra Ops", firewall_ref: "edge-gw" });
-          count++;
-        });
-        showToast(`นำเข้าสำเร็จ ${count} Public IPs`);
-      }
+        showToast(`นำเข้าสำเร็จ ${data.added_count.toLocaleString()} IPs (รวม ${data.total_targets.toLocaleString()} IPs)`);
+        await hydrateOverview();
+      } else { showToast("นำเข้า Bulk สำเร็จ (Preview)"); }
       document.getElementById("bulk-lines").value = "";
-      renderAll();
     });
 
     async function deleteTarget(assetId) {
-      if (state.apiAvailable) await fetch(`/api/targets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
-      state.targets = state.targets.filter(t => t.asset_id !== assetId);
-      renderAll();
+      if (state.apiAvailable) {
+        await apiFetch(`/api/targets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+        await hydrateOverview();
+      } else {
+        state.targetsPage.items = state.targetsPage.items.filter(t => t.asset_id !== assetId);
+        state.targetsPage.total = Math.max(0, state.targetsPage.total - 1);
+        renderAll();
+      }
       showToast("ลบ Public IP แล้ว");
     }
 
-    function showProgressBanner(text) {
-      document.getElementById("scan-banner").classList.remove("hidden");
-      document.getElementById("scan-status-text").textContent = text;
-      document.getElementById("scan-pct").textContent = "50%";
-      document.getElementById("scan-bar").style.width = "50%";
-    }
-    function finishProgressBanner(text) {
-      document.getElementById("scan-status-text").textContent = text;
-      document.getElementById("scan-pct").textContent = "100%";
-      document.getElementById("scan-bar").style.width = "100%";
-      showToast(text);
-      setTimeout(() => document.getElementById("scan-banner").classList.add("hidden"), 1100);
-    }
-
     async function runSingleIpScan(ip) {
-      showProgressBanner(`กำลังสแกน ${ip} ...`);
+      showToast(`กำลังสแกน ${ip}...`);
       if (state.apiAvailable) {
-        const res = await fetch("/api/scans/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "live_tcp", custom_targets: [ip] }) });
-        if (res.ok) {
-          await hydrateOverview();
-          finishProgressBanner(`สแกน ${ip} เสร็จสมบูรณ์`);
-          switchTab("exposures");
-        } else {
-          finishProgressBanner("สแกนไม่สำเร็จ");
-        }
-        return;
+        const res = await apiFetch("/api/scans/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "live_tcp", custom_targets: [ip], async_job: false }) });
+        if (res.ok) { await hydrateOverview(); switchTab("exposures"); showToast(`สแกน ${ip} เสร็จสมบูรณ์`); }
+        else showToast("สแกนไม่สำเร็จ");
       }
-      setTimeout(() => finishProgressBanner(`สแกน ${ip} เสร็จสมบูรณ์ (Preview)`), 800);
     }
 
-    ["search-input", "filter-provider", "filter-severity", "filter-status", "filter-drift-only"].forEach(id => {
-      document.getElementById(id).addEventListener("input", renderFindings);
-      document.getElementById(id).addEventListener("change", renderFindings);
-    });
-    document.getElementById("btn-toggle-filters").addEventListener("click", () => {
-      const el = document.getElementById("filter-controls");
-      el.classList.toggle("hidden"); el.classList.toggle("flex");
-    });
-    document.getElementById("btn-reset-filters").addEventListener("click", () => {
-      document.getElementById("search-input").value = "";
-      document.getElementById("filter-provider").value = "All";
-      document.getElementById("filter-severity").value = "All";
-      document.getElementById("filter-status").value = "OPEN";
-      document.getElementById("filter-drift-only").checked = false;
-      renderFindings();
+    document.getElementById("btn-cancel-job").addEventListener("click", async () => {
+      if (!state.latestJob) return;
+      await apiFetch(`/api/scans/jobs/${encodeURIComponent(state.latestJob.job_id)}/cancel`, { method: "POST" });
+      showToast("ส่งคำสั่งหยุดสแกนแล้ว");
     });
 
     document.getElementById("btn-close-detail").addEventListener("click", closeDetail);
     document.getElementById("detail-overlay").addEventListener("click", (e) => { if (e.target.id === "detail-overlay") closeDetail(); });
-    document.getElementById("btn-copy-cli").addEventListener("click", () => {
-      navigator.clipboard?.writeText(document.getElementById("d-cli").textContent).then(() => showToast("คัดลอกคำสั่งแล้ว")).catch(() => {});
-    });
+    document.getElementById("btn-copy-cli").addEventListener("click", () => navigator.clipboard?.writeText(document.getElementById("d-cli").textContent).then(() => showToast("คัดลอกคำสั่งแล้ว")).catch(() => {}));
     document.getElementById("btn-mark-resolved").addEventListener("click", async () => {
-      const f = state.findings.find(x => x.finding_id === state.selectedFindingId);
+      const f = (state.findingsPage.items || []).find(x => x.finding_id === state.selectedFindingId);
       if (!f) return;
-      if (state.apiAvailable) await fetch(`/api/findings/${encodeURIComponent(f.finding_id)}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "RESOLVED" }) });
-      f.status = "RESOLVED"; f.is_new_drift = false;
-      closeDetail(); renderAll(); showToast("เปลี่ยนสถานะเป็น RESOLVED แล้ว");
+      if (state.apiAvailable) {
+        await apiFetch(`/api/findings/${encodeURIComponent(f.finding_id)}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "RESOLVED" }) });
+        await hydrateOverview();
+      } else { f.status = "RESOLVED"; renderAll(); }
+      closeDetail(); showToast("เปลี่ยนสถานะเป็น RESOLVED แล้ว");
     });
     document.getElementById("btn-toggle-allow-form").addEventListener("click", () => document.getElementById("form-allowlist").classList.toggle("hidden"));
     document.getElementById("form-allowlist").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const f = state.findings.find(x => x.finding_id === state.selectedFindingId);
+      const f = (state.findingsPage.items || []).find(x => x.finding_id === state.selectedFindingId);
       if (!f) return;
       const entry = { id: `allow-${Date.now().toString().slice(-4)}`, ip: f.public_ip, port: f.port, cloud_provider: f.cloud_provider, reason: document.getElementById("allow-reason").value.trim(), approved_by: document.getElementById("allow-approver").value.trim(), expires_at: document.getElementById("allow-expiry").value };
-      if (state.apiAvailable) await fetch("/api/allowlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
-      f.status = "ALLOWLISTED"; f.is_new_drift = false; state.allowlist.unshift(entry);
-      closeDetail(); renderAll(); showToast("เพิ่มเข้า Allowlist แล้ว");
+      if (state.apiAvailable) {
+        await apiFetch("/api/allowlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entry) });
+        await hydrateOverview();
+      } else { f.status = "ALLOWLISTED"; state.allowlist.unshift(entry); renderAll(); }
+      closeDetail(); showToast("เพิ่มเข้า Allowlist แล้ว");
     });
 
     document.getElementById("btn-toggle-add-rule").addEventListener("click", () => document.getElementById("form-add-rule").classList.toggle("hidden"));
     document.getElementById("form-add-rule").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const rule = { port: parseInt(document.getElementById("rule-port").value, 10), protocol: "tcp", service: document.getElementById("rule-service").value.trim(), severity: document.getElementById("rule-severity").value, category: "Custom Policy", description: "กำหนดเพิ่มเติมโดย Admin", remediation: "จำกัด Source IP หรือปิดพอร์ต" };
-      if (state.apiAvailable) await fetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rule) });
+      const rule = { port: parseInt(document.getElementById("rule-port").value, 10), protocol: "tcp", service: document.getElementById("rule-service").value.trim(), severity: document.getElementById("rule-severity").value, category: "Custom Policy", description: "กำหนดโดย Admin", remediation: "จำกัด Source IP หรือปิดพอร์ต" };
+      if (state.apiAvailable) await apiFetch("/api/rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rule) });
       state.rules = state.rules.filter(r => r.port !== rule.port); state.rules.push(rule);
       document.getElementById("form-add-rule").classList.add("hidden");
       renderPolicyAndAllowlist(); showToast(`บันทึกกติกาพอร์ต ${rule.port} แล้ว`);
     });
 
-    document.getElementById("btn-open-scan").addEventListener("click", () => document.getElementById("scan-modal").classList.remove("hidden"));
+    document.getElementById("btn-open-scan").addEventListener("click", () => {
+      document.getElementById("scan-rate-input").value = state.scheduler.rate_pps || 1500;
+      document.getElementById("scan-conc-input").value = state.scheduler.concurrency || 200;
+      document.getElementById("scan-modal").classList.remove("hidden");
+    });
     const closeScanModal = () => document.getElementById("scan-modal").classList.add("hidden");
     document.getElementById("btn-close-scan-modal").addEventListener("click", closeScanModal);
     document.getElementById("btn-cancel-scan").addEventListener("click", closeScanModal);
@@ -1768,41 +1652,68 @@
       const selectedProvs = Array.from(document.querySelectorAll(".scan-prov:checked")).map(i => i.value);
       if (!selectedProvs.length) return showToast("เลือกอย่างน้อย 1 Cloud");
       const mode = document.getElementById("scan-mode-select").value;
+      const tier = document.getElementById("scan-tier-select").value;
+      const rate_pps = parseInt(document.getElementById("scan-rate-input").value, 10) || 1500;
+      const conc = parseInt(document.getElementById("scan-conc-input").value, 10) || 200;
       closeScanModal();
-      showProgressBanner(`กำลังสแกน ${selectedProvs.join(", ")}...`);
       if (state.apiAvailable) {
-        const res = await fetch("/api/scans/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providers: selectedProvs, mode }) });
-        if (res.ok) { await hydrateOverview(); finishProgressBanner(`สแกนเสร็จสมบูรณ์ (${state.scanId})`); }
-        else { finishProgressBanner("สแกนไม่สำเร็จ"); }
+        const res = await apiFetch("/api/scans/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ providers: selectedProvs, mode, target_tier: tier, rate_pps, rate_limit_concurrency: conc, async_job: mode === "live_tcp" })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(data.detail || "เริ่มสแกนไม่สำเร็จ");
+        if (data.status === "started" && data.job) {
+          state.latestJob = data.job;
+          renderJobBanner();
+          startJobPolling();
+          showToast(`เริ่ม Background Scan Job (${data.job.total_targets.toLocaleString()} IPs) แล้ว`);
+        } else {
+          await hydrateOverview();
+          showToast("สแกนเสร็จสมบูรณ์");
+        }
         return;
       }
-      setTimeout(() => { state.scanId = `SCAN-20261223-00${state.scanCounter++}`; renderAll(); finishProgressBanner(`สแกนเสร็จสมบูรณ์ (${state.scanId})`); }, 900);
+      showToast("สแกนเสร็จสมบูรณ์ (Preview Mode)");
     });
 
-    document.getElementById("btn-export-csv").addEventListener("click", () => {
-      const cols = ["finding_id", "severity", "status", "cloud_provider", "region", "resource_name", "public_ip", "port", "service", "owner", "firewall_ref"];
-      const rows = [cols.join(",")].concat(state.findings.map(f => cols.map(c => `"${String(f[c] ?? "").replace(/"/g, '""')}"`).join(",")));
+    document.getElementById("btn-export-csv").addEventListener("click", async () => {
+      if (state.apiAvailable) {
+        const res = await apiFetch("/api/findings/export.csv");
+        if (!res.ok) return showToast("Export CSV ไม่สำเร็จ");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = "cloudport-sentinel-report.csv"; a.click(); URL.revokeObjectURL(url);
+        return showToast("ดาวน์โหลดรายงาน CSV ทั้งหมดแล้ว");
+      }
+      const cols = ["finding_id", "severity", "status", "cloud_provider", "public_ip", "port", "service", "owner"];
+      const rows = [cols.join(",")].concat(state.findingsPage.items.map(f => cols.map(c => `"${String(f[c] ?? "").replace(/"/g, '""')}"`).join(",")));
       const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a"); a.href = url; a.download = `cloudport-sentinel-${state.scanId}.csv`; a.click(); URL.revokeObjectURL(url);
+      const a = document.createElement("a"); a.href = url; a.download = "cloudport-sentinel-preview.csv"; a.click(); URL.revokeObjectURL(url);
       showToast("ดาวน์โหลด CSV เรียบร้อยแล้ว");
     });
 
     async function hydrateOverview() {
-      const res = await fetch("/api/overview");
+      const res = await apiFetch("/api/overview");
       if (res.status === 401) { showAuthScreen(); return false; }
       if (!res.ok) return false;
       const data = await res.json();
       if (data.user) state.currentUser = data.user;
       if (data.summary?.scan_id) state.scanId = data.summary.scan_id;
-      if (Array.isArray(data.findings)) state.findings = data.findings;
-      if (Array.isArray(data.targets)) state.targets = data.targets;
+      if (data.stats) state.stats = data.stats;
+      if (data.capabilities) state.capabilities = data.capabilities;
+      if (data.findings_page) state.findingsPage = data.findings_page;
+      if (data.targets_page) state.targetsPage = data.targets_page;
       if (Array.isArray(data.drift_events)) state.drift = data.drift_events;
       if (Array.isArray(data.allowlist)) state.allowlist = data.allowlist;
       if (Array.isArray(data.rules)) state.rules = data.rules;
       if (Array.isArray(data.users)) state.users = data.users;
       if (data.scheduler) state.scheduler = data.scheduler;
+      state.latestJob = data.latest_job || null;
       renderAll();
+      if (state.latestJob && ["QUEUED", "RUNNING"].includes(state.latestJob.status)) startJobPolling();
       return true;
     }
 
@@ -1817,7 +1728,6 @@
           return;
         }
       } catch (_) {}
-      // Standalone interactive artifact preview mode (starts logged in as Admin; click Logout to test Login/Viewer)
       state.apiAvailable = false;
       state.currentUser = state.users[0];
       showAppShell();
