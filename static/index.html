@@ -202,7 +202,7 @@
           <span id="hdr-2fa" class="px-1.5 py-0.5 rounded text-xs sev-HIGH">2FA OFF</span>
         </button>
 
-        <button id="btn-quick-add-ip" type="button" class="admin-only text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition cursor-pointer">+ เพิ่ม IP / CIDR</button>
+        <button id="btn-quick-add-ip" type="button" class="admin-only text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition cursor-pointer">+ เพิ่ม IP / CIDR / Domain</button>
         <button id="btn-export-csv" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">Export CSV</button>
         <button id="btn-open-scan" type="button" class="admin-only text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">เริ่มสแกนใหม่</button>
         <button id="btn-logout" type="button" class="text-xs font-medium px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--error)] transition cursor-pointer">ออกจากระบบ</button>
@@ -471,17 +471,18 @@
         </form>
       </div>
 
-      <!-- Add Single / CIDR (up to /16) & Bulk Paste -->
+      <!-- Add Single / CIDR (up to /16) / Domain & Bulk Paste -->
       <div class="admin-only grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
           <div>
-            <h2 class="text-sm font-semibold">+ เพิ่ม Public IP หรือ CIDR (สูงสุด /16 = 65,534 IPs)</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">ระบบเพิ่มแบบ Batch SQLite Transaction เร็วระดับมิลลิวินาที</p>
+            <h2 class="text-sm font-semibold">+ เพิ่ม Public IP, CIDR หรือ Domain Name</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">รองรับ IP, CIDR สูงสุด /16 (65,534 IPs) หรือ Domain Name (ระบบ DNS Lookup เป็น IPv4 อัตโนมัติ หาก lookup ไม่ได้จะปฏิเสธการลงทะเบียน)</p>
           </div>
+          <div id="add-target-error" class="hidden rounded-lg p-2.5 text-xs sev-CRITICAL"></div>
           <form id="form-add-target" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div class="sm:col-span-2">
-              <label for="t-ip" class="block text-[var(--muted-foreground)] mb-1">Public IP / CIDR *</label>
-              <input id="t-ip" type="text" required placeholder="เช่น 203.154.82.55 หรือ 203.154.0.0/20" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+              <label for="t-ip" class="block text-[var(--muted-foreground)] mb-1">Public IP / CIDR / Domain Name *</label>
+              <input id="t-ip" type="text" required autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="เช่น 203.154.82.55, 203.154.0.0/20 หรือ api.company.co.th" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
             </div>
             <div>
               <label for="t-provider" class="block text-[var(--muted-foreground)] mb-1">Cloud Provider</label>
@@ -501,7 +502,7 @@
               </select>
             </div>
             <div>
-              <label for="t-name" class="block text-[var(--muted-foreground)] mb-1">ชื่อเครื่อง / Prefix</label>
+              <label for="t-name" class="block text-[var(--muted-foreground)] mb-1">ชื่อเครื่อง / Prefix (เว้นว่างจะใช้ชื่อ Domain)</label>
               <input id="t-name" type="text" placeholder="เช่น erp-prod-block" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
             </div>
             <div>
@@ -517,18 +518,19 @@
               <input id="t-fw" type="text" placeholder="edge-gw-bkk-01" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
             </div>
             <div class="sm:col-span-2 pt-1">
-              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">เพิ่ม Public IP / CIDR เข้าระบบ</button>
+              <button id="btn-add-target-submit" type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">ตรวจสอบ &amp; เพิ่มเข้าระบบ</button>
             </div>
           </form>
         </div>
 
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 flex flex-col justify-between space-y-3">
           <div class="space-y-2">
-            <h2 class="text-sm font-semibold">นำเข้าหลาย IP / CIDR พร้อมกัน (Bulk Paste / CSV)</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">รูปแบบ <code>IP/CIDR,ชื่อเครื่อง,Owner,Provider,CRITICAL|STANDARD</code></p>
+            <h2 class="text-sm font-semibold">นำเข้าหลาย IP / CIDR / Domain พร้อมกัน (Bulk Paste / CSV)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">รูปแบบ <code>IP|CIDR|Domain,ชื่อเครื่อง,Owner,Provider,CRITICAL|STANDARD</code></p>
+            <div id="bulk-target-errors" class="hidden rounded-lg p-2.5 text-xs sev-CRITICAL whitespace-pre-line max-h-28 overflow-y-auto"></div>
             <form id="form-bulk-targets" class="space-y-2.5 text-xs">
-              <textarea id="bulk-lines" rows="7" placeholder="203.154.82.0/24,inet-dmz,somchai@company.co.th,INET Cloud,CRITICAL&#10;203.154.90.0/22,inet-pool,infra@company.co.th,INET Cloud,STANDARD" class="w-full p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-xs"></textarea>
-              <button type="submit" class="w-full py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-medium hover:border-[var(--primary)] cursor-pointer">นำเข้าทั้งหมด (Batch Insert)</button>
+              <textarea id="bulk-lines" rows="7" placeholder="203.154.82.0/24,inet-dmz,somchai@company.co.th,INET Cloud,CRITICAL&#10;portal.company.co.th,Web Portal,infra@company.co.th,INET Cloud,CRITICAL" class="w-full p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-xs"></textarea>
+              <button id="btn-bulk-submit" type="submit" class="w-full py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-medium hover:border-[var(--primary)] cursor-pointer">นำเข้าทั้งหมด (DNS Lookup + Batch Insert)</button>
             </form>
           </div>
         </div>
@@ -1903,6 +1905,10 @@
 
     document.getElementById("form-add-target").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const errBox = document.getElementById("add-target-error");
+      const btn = document.getElementById("btn-add-target-submit");
+      errBox.classList.add("hidden");
+      errBox.textContent = "";
       const payload = {
         public_ip: document.getElementById("t-ip").value.trim(),
         cloud_provider: document.getElementById("t-provider").value,
@@ -1914,11 +1920,30 @@
         firewall_ref: document.getElementById("t-fw").value.trim() || "edge-gw-default"
       };
       if (state.apiAvailable) {
-        const res = await apiFetch("/api/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) return showToast(data.detail || "เพิ่ม IP ไม่สำเร็จ");
-        showToast(`เพิ่ม ${data.added_count.toLocaleString()} Public IPs แล้ว (รวม ${data.total_targets.toLocaleString()} IPs)`);
-        await hydrateOverview();
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "กำลังตรวจสอบ / DNS Lookup...";
+        try {
+          const res = await apiFetch("/api/targets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = typeof data.detail === "string" ? data.detail : "เพิ่ม Target ไม่สำเร็จ";
+            errBox.textContent = msg;
+            errBox.classList.remove("hidden");
+            showToast(msg);
+            return;
+          }
+          if (data.resolved_domain) {
+            const ipsStr = (data.resolved_ips || []).slice(0, 3).join(", ");
+            showToast(`Resolve ${data.resolved_domain} → ${ipsStr} (เพิ่มแล้ว ${data.added_count} IP)`);
+          } else {
+            showToast(`เพิ่ม ${data.added_count.toLocaleString()} Public IPs แล้ว (รวม ${data.total_targets.toLocaleString()} IPs)`);
+          }
+          await hydrateOverview();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
       } else {
         state.targetsPage.items.unshift({ asset_id: `tgt-${Date.now()}`, ...payload, resource_name: payload.resource_name || `host-${payload.public_ip}` });
         state.targetsPage.total++; renderAll(); showToast(`เพิ่ม ${payload.public_ip} แล้ว`);
@@ -1929,12 +1954,35 @@
     document.getElementById("form-bulk-targets").addEventListener("submit", async (e) => {
       e.preventDefault();
       const lines = document.getElementById("bulk-lines").value.trim();
+      const errBox = document.getElementById("bulk-target-errors");
+      const btn = document.getElementById("btn-bulk-submit");
+      errBox.classList.add("hidden");
+      errBox.textContent = "";
       if (!lines) return;
       if (state.apiAvailable) {
-        const res = await apiFetch("/api/targets/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines }) });
-        const data = await res.json();
-        showToast(`นำเข้าสำเร็จ ${data.added_count.toLocaleString()} IPs (รวม ${data.total_targets.toLocaleString()} IPs)`);
-        await hydrateOverview();
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "กำลัง DNS Lookup & นำเข้า...";
+        try {
+          const res = await apiFetch("/api/targets/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines }) });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = typeof data.detail === "string" ? data.detail : "นำเข้าไม่สำเร็จ";
+            errBox.textContent = msg;
+            errBox.classList.remove("hidden");
+            showToast(msg);
+            return;
+          }
+          if (data.errors && data.errors.length > 0) {
+            errBox.textContent = `รายการที่ไม่ผ่านการตรวจสอบ (${data.errors.length}):\n` + data.errors.join("\n");
+            errBox.classList.remove("hidden");
+          }
+          showToast(`นำเข้าสำเร็จ ${(data.added_count || 0).toLocaleString()} IPs${data.errors && data.errors.length ? ` (ไม่ผ่าน ${data.errors.length} รายการ)` : ""}`);
+          await hydrateOverview();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
       } else { showToast("นำเข้า Bulk สำเร็จ (Preview)"); }
       document.getElementById("bulk-lines").value = "";
     });

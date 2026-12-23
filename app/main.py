@@ -7,12 +7,14 @@ import io
 import ipaddress
 import os
 import re
+import socket
 import time
+import urllib.parse
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
@@ -279,20 +281,87 @@ def _build_summary(
     )
 
 
-def _expand_ip_or_cidr(raw_value: str) -> List[str]:
+DOMAIN_NAME_RE = re.compile(
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+
+
+def _dns_lookup_ipv4(host: str) -> List[str]:
+    """Resolve a domain name to deduplicated valid IPv4 unicast addresses."""
+    try:
+        infos = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(
+            f"ไม่สามารถ DNS lookup โดเมน '{host}' เป็น IP ได้ — ปฏิเสธการลงทะเบียน"
+        ) from exc
+
+    resolved_ips: List[str] = []
+    seen = set()
+    for info in infos:
+        ip_str = info[4][0]
+        if ip_str in seen:
+            continue
+        ip_obj = ipaddress.ip_address(ip_str)
+        if ip_obj.is_multicast or ip_obj.is_unspecified or ip_obj.is_loopback or ip_obj.is_link_local:
+            continue
+        seen.add(ip_str)
+        resolved_ips.append(str(ip_obj))
+
+    if not resolved_ips:
+        raise ValueError(
+            f"โดเมน '{host}' ไม่พบ IPv4 สาธารณะ/ใช้งานได้จากการ DNS lookup — ปฏิเสธการลงทะเบียน"
+        )
+    return resolved_ips
+
+
+def _resolve_target_input(raw_value: str) -> Tuple[List[str], Optional[str]]:
+    """
+    Parse a single IP, CIDR (up to /16), or Domain Name (or URL).
+    If a domain name is provided, performs real DNS IPv4 lookup and refuses registration
+    if it cannot be resolved to at least one valid unicast IPv4 address.
+    Returns: (list_of_ips, resolved_domain_or_None)
+    """
     val = raw_value.strip()
     if not val:
-        raise ValueError("Empty IP address")
+        raise ValueError("กรุณาระบุ Public IP, CIDR หรือ Domain Name")
+
+    # Allow pasting a full URL like https://api.example.com/path -> extract hostname
+    if "://" in val:
+        parsed = urllib.parse.urlparse(val)
+        val = (parsed.hostname or "").strip()
+        if not val:
+            raise ValueError(f"ไม่สามารถดึง Domain Name จาก URL: {raw_value}")
+
     if "/" in val:
-        net = ipaddress.ip_network(val, strict=False)
+        try:
+            net = ipaddress.ip_network(val, strict=False)
+        except ValueError as exc:
+            raise ValueError(f"รูปแบบ CIDR ไม่ถูกต้อง: {val}") from exc
         if net.num_addresses > MAX_CIDR_EXPAND:
-            raise ValueError(f"CIDR {val} exceeds limit of /16 ({MAX_CIDR_EXPAND} IPs) per entry")
+            raise ValueError(f"CIDR {val} เกินขนาดสูงสุด /16 ({MAX_CIDR_EXPAND} IPs) ต่อรายการ")
         hosts = list(net.hosts()) if net.num_addresses > 2 else list(net)
-        return [str(ip) for ip in hosts]
-    ip_obj = ipaddress.ip_address(val)
-    if ip_obj.is_multicast or ip_obj.is_unspecified:
-        raise ValueError(f"Unsupported non-unicast IP: {val}")
-    return [str(ip_obj)]
+        return [str(ip) for ip in hosts], None
+
+    try:
+        ip_obj = ipaddress.ip_address(val)
+        if ip_obj.is_multicast or ip_obj.is_unspecified:
+            raise ValueError(f"ไม่รองรับ IP ประเภท multicast/unspecified: {val}")
+        return [str(ip_obj)], None
+    except ValueError as ip_err:
+        if "ไม่รองรับ IP" in str(ip_err):
+            raise
+
+    # Treat as Domain Name (FQDN) -> validate syntax then require real DNS lookup
+    host = val.rstrip(".").lower()
+    if not DOMAIN_NAME_RE.match(host):
+        raise ValueError(f"รูปแบบ IP, CIDR หรือ Domain Name ไม่ถูกต้อง: {val}")
+
+    return _dns_lookup_ipv4(host), host
+
+
+def _expand_ip_or_cidr(raw_value: str) -> List[str]:
+    ips, _ = _resolve_target_input(raw_value)
+    return ips
 
 
 def _enforce_scope_policy(
@@ -1103,7 +1172,7 @@ def create_target(
     admin: UserPublic = Depends(require_admin),
 ) -> Dict:
     try:
-        ips = _expand_ip_or_cidr(req.public_ip)
+        ips, resolved_domain = _resolve_target_input(req.public_ip)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1119,8 +1188,8 @@ def create_target(
                 cloud_provider=req.cloud_provider,
                 account_or_vdc=req.account_or_vdc.strip() or "vdc-default",
                 region=req.region.strip() or "TH-BKK-IDC3",
-                resource_name=req.resource_name.strip() or f"host-{ip}",
-                resource_type=req.resource_type.strip() or "Public Endpoint",
+                resource_name=req.resource_name.strip() or resolved_domain or f"host-{ip}",
+                resource_type=req.resource_type.strip() or ("Domain Endpoint" if resolved_domain else "Public Endpoint"),
                 public_ip=ip,
                 owner=req.owner.strip() or "unassigned@company.co.th",
                 team=req.team.strip() or "Infra Ops",
@@ -1132,10 +1201,15 @@ def create_target(
         )
 
     added = storage.upsert_targets_batch(batch)
-    _audit(admin.username, admin.role.value, "TARGET_ADDED", target=req.public_ip, request=request, details=f"count={added}, provider={req.cloud_provider.value}, tier={tier}")
+    audit_details = f"count={added}, provider={req.cloud_provider.value}, tier={tier}"
+    if resolved_domain:
+        audit_details += f", domain={resolved_domain}, resolved_ips={','.join(ips[:5])}"
+    _audit(admin.username, admin.role.value, "TARGET_ADDED", target=req.public_ip, request=request, details=audit_details)
     return {
         "added_count": added,
         "total_targets": storage.count_targets(),
+        "resolved_domain": resolved_domain,
+        "resolved_ips": ips[:25],
         "targets": [a.model_dump() for a in batch[:25]],
     }
 
@@ -1166,7 +1240,7 @@ def create_targets_bulk(
         tier = parts[4].upper() if len(parts) > 4 and parts[4].upper() in ("CRITICAL", "STANDARD") else default_tier
 
         try:
-            ips = _expand_ip_or_cidr(ip_or_cidr)
+            ips, resolved_domain = _resolve_target_input(ip_or_cidr)
             _enforce_scope_policy(ips, actor_username=admin.username, actor_role=admin.role.value, request=request)
         except (ValueError, HTTPException) as exc:
             detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
@@ -1180,8 +1254,8 @@ def create_targets_bulk(
                     cloud_provider=provider,
                     account_or_vdc="manual-import",
                     region=req.default_region,
-                    resource_name=resource_name or f"host-{ip}",
-                    resource_type="Public Endpoint",
+                    resource_name=resource_name or resolved_domain or f"host-{ip}",
+                    resource_type="Domain Endpoint" if resolved_domain else "Public Endpoint",
                     public_ip=ip,
                     owner=owner,
                     team=req.default_team,

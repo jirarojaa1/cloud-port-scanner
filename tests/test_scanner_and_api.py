@@ -138,6 +138,42 @@ class TestCloudPortSentinel(unittest.TestCase):
         self.assertEqual(teams_p["@type"], "MessageCard")
         self.assertEqual(gen_p["count"], 1)
 
+    def test_domain_dns_lookup_validation(self) -> None:
+        from unittest.mock import patch
+        from app.main import _resolve_target_input
+
+        # 1. Valid domain resolves to IPv4 and returns normalized domain
+        fake_addrinfo = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.154.82.41", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.154.82.42", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.154.82.41", 0)),
+        ]
+        with patch("app.main.socket.getaddrinfo", return_value=fake_addrinfo):
+            ips, dom = _resolve_target_input("Portal.Company.co.th.")
+            self.assertEqual(ips, ["203.154.82.41", "203.154.82.42"])
+            self.assertEqual(dom, "portal.company.co.th")
+
+            # Also supports pasting full HTTPS URL
+            ips2, dom2 = _resolve_target_input("https://api.company.co.th/v1/health")
+            self.assertEqual(ips2, ["203.154.82.41", "203.154.82.42"])
+            self.assertEqual(dom2, "api.company.co.th")
+
+        # 2. Unresolvable domain MUST be refused
+        with patch("app.main.socket.getaddrinfo", side_effect=socket.gaierror("NXDOMAIN")):
+            with self.assertRaises(ValueError):
+                _resolve_target_input("nonexistent.invalid-domain.co.th")
+
+        # 3. Domain resolving only to loopback MUST be refused
+        loopback_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        with patch("app.main.socket.getaddrinfo", return_value=loopback_info):
+            with self.assertRaises(ValueError):
+                _resolve_target_input("local.company.co.th")
+
+        # 4. Invalid IP / invalid domain syntax rejected before DNS lookup
+        for bad in ("999.999.999.999", "not a domain!", "localhost", "203.154.82.0/99"):
+            with self.assertRaises(ValueError):
+                _resolve_target_input(bad)
+
     def test_scope_guard_blocks_loopback_and_outside_cidr(self) -> None:
         with self.assertRaises(ScopeGuardError):
             validate_targets(["127.0.0.1"], allow_loopback=False)
@@ -368,7 +404,7 @@ class TestCloudPortSentinel(unittest.TestCase):
             })
             self.assertEqual(st_blk, 400)
 
-            # 9. Admin can add in-scope Public IP, update scheduler, alert config, run live_tcp scan, and delete Viewer
+            # 9. Admin can add in-scope Public IP, resolvable Domain Name (and reject unresolvable Domain), update scheduler, alert config, run live_tcp scan, and delete Viewer
             st, added = _req(admin, "POST", f"{base}/api/targets", {
                 "public_ip": "203.154.82.120/30",
                 "cloud_provider": "INET Cloud",
@@ -376,6 +412,28 @@ class TestCloudPortSentinel(unittest.TestCase):
             })
             self.assertEqual(st, 200)
             self.assertEqual(added["added_count"], 2)
+
+            from unittest.mock import patch
+            with patch("app.main._dns_lookup_ipv4", return_value=["203.154.82.77"]):
+                st_dom, dom_res = _req(admin, "POST", f"{base}/api/targets", {
+                    "public_ip": "portal.inet-demo.co.th",
+                    "cloud_provider": "INET Cloud",
+                })
+            self.assertEqual(st_dom, 200)
+            self.assertEqual(dom_res["resolved_domain"], "portal.inet-demo.co.th")
+            self.assertEqual(dom_res["resolved_ips"], ["203.154.82.77"])
+            self.assertEqual(dom_res["targets"][0]["resource_name"], "portal.inet-demo.co.th")
+
+            with patch(
+                "app.main._dns_lookup_ipv4",
+                side_effect=ValueError("ไม่สามารถ DNS lookup โดเมน 'does-not-exist.inet-demo.co.th' เป็น IP ได้ — ปฏิเสธการลงทะเบียน"),
+            ):
+                st_bad_dom, bad_dom_res = _req(admin, "POST", f"{base}/api/targets", {
+                    "public_ip": "does-not-exist.inet-demo.co.th",
+                    "cloud_provider": "INET Cloud",
+                })
+            self.assertEqual(st_bad_dom, 400)
+            self.assertIn("DNS lookup", bad_dom_res["detail"])
 
             st, sched = _req(admin, "PUT", f"{base}/api/scheduler", {"enabled": True, "interval_minutes": 30, "mode": "live_tcp"})
             self.assertEqual(st, 200)
