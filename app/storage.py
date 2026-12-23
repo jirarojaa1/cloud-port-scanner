@@ -5,7 +5,17 @@ import sqlite3
 from pathlib import Path
 from typing import List, Optional
 
-from .models import AllowlistEntry, CloudAsset, DriftEvent, FindingStatus, PortFinding, ScanSummary, SchedulerConfig
+from .models import (
+    AllowlistEntry,
+    CloudAsset,
+    DriftEvent,
+    FindingStatus,
+    PortFinding,
+    ScanSummary,
+    SchedulerConfig,
+    UserPublic,
+    UserRole,
+)
 
 
 class Storage:
@@ -70,6 +80,30 @@ class Storage:
                 CREATE TABLE IF NOT EXISTS kv_settings (
                     key TEXT PRIMARY KEY,
                     value_json TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id TEXT PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    display_name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    must_change_password INTEGER NOT NULL DEFAULT 0,
+                    totp_secret TEXT,
+                    totp_pending_secret TEXT,
+                    totp_enabled INTEGER NOT NULL DEFAULT 0,
+                    last_totp_step INTEGER,
+                    created_at TEXT NOT NULL,
+                    last_login_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 );
                 """
             )
@@ -219,5 +253,142 @@ class Storage:
                 "INSERT OR REPLACE INTO kv_settings VALUES ('scheduler', ?)",
                 (cfg.model_dump_json(),),
             )
+
+    # ---------------- Users & Sessions ----------------
+
+    @staticmethod
+    def _row_to_user_public(row: sqlite3.Row) -> UserPublic:
+        return UserPublic(
+            user_id=row["user_id"],
+            username=row["username"],
+            display_name=row["display_name"],
+            role=UserRole(row["role"]),
+            is_active=bool(row["is_active"]),
+            must_change_password=bool(row["must_change_password"]),
+            totp_enabled=bool(row["totp_enabled"]),
+            created_at=row["created_at"],
+            last_login_at=row["last_login_at"],
+        )
+
+    def count_users(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+
+    def count_active_admins(self) -> int:
+        with self._connect() as conn:
+            return int(
+                conn.execute("SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND is_active = 1").fetchone()[0]
+            )
+
+    def list_users(self) -> List[UserPublic]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM users ORDER BY created_at ASC").fetchall()
+            return [self._row_to_user_public(r) for r in rows]
+
+    def get_user_record_by_username(self, username: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (username.strip(),)).fetchone()
+            return dict(row) if row else None
+
+    def get_user_record_by_id(self, user_id: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            return dict(row) if row else None
+
+    def create_user(
+        self,
+        user_id: str,
+        username: str,
+        display_name: str,
+        role: UserRole,
+        password_hash: str,
+        created_at: str,
+        must_change_password: bool = False,
+    ) -> UserPublic:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (
+                    user_id, username, display_name, role, password_hash,
+                    is_active, must_change_password, totp_enabled, created_at
+                ) VALUES (?, ?, ?, ?, ?, 1, ?, 0, ?)
+                """,
+                (
+                    user_id,
+                    username.strip().lower(),
+                    display_name.strip() or username.strip(),
+                    role.value,
+                    password_hash,
+                    1 if must_change_password else 0,
+                    created_at,
+                ),
+            )
+            row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            return self._row_to_user_public(row)
+
+    def update_user_fields(self, user_id: str, **fields) -> Optional[UserPublic]:
+        allowed = {
+            "display_name",
+            "role",
+            "password_hash",
+            "is_active",
+            "must_change_password",
+            "totp_secret",
+            "totp_pending_secret",
+            "totp_enabled",
+            "last_totp_step",
+            "last_login_at",
+        }
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        if not updates:
+            rec = self.get_user_record_by_id(user_id)
+            return UserPublic(
+                user_id=rec["user_id"],
+                username=rec["username"],
+                display_name=rec["display_name"],
+                role=UserRole(rec["role"]),
+                is_active=bool(rec["is_active"]),
+                must_change_password=bool(rec["must_change_password"]),
+                totp_enabled=bool(rec["totp_enabled"]),
+                created_at=rec["created_at"],
+                last_login_at=rec["last_login_at"],
+            ) if rec else None
+
+        cols = ", ".join(f"{k} = ?" for k in updates.keys())
+        vals = list(updates.values()) + [user_id]
+        with self._connect() as conn:
+            conn.execute(f"UPDATE users SET {cols} WHERE user_id = ?", vals)
+            row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+            return self._row_to_user_public(row) if row else None
+
+    def delete_user(self, user_id: str) -> bool:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            cur = conn.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+            return cur.rowcount > 0
+
+    def create_session(self, token_hash: str, user_id: str, kind: str, expires_at: str, created_at: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO sessions VALUES (?, ?, ?, ?, ?)",
+                (token_hash, user_id, kind, expires_at, created_at),
+            )
+
+    def get_session(self, token_hash: str, kind: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM sessions WHERE token_hash = ? AND kind = ?",
+                (token_hash, kind),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def delete_session(self, token_hash: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def delete_user_sessions(self, user_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
 
 

@@ -3,30 +3,53 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import os
+import re
+import time
 import uuid
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
+from .auth import (
+    build_otpauth_uri,
+    generate_session_token,
+    generate_totp_secret,
+    hash_password,
+    hash_token,
+    verify_password,
+    verify_totp_code,
+)
 from .collectors.demo_seed import get_demo_cloud_inventory
 from .models import (
     AllowlistEntry,
     BulkTargetsRequest,
+    ChangePasswordRequest,
     CloudAsset,
     CloudProvider,
     CreateTargetRequest,
+    CreateUserRequest,
+    Disable2FARequest,
+    Enable2FARequest,
     FindingStatus,
+    LoginRequest,
     PortFinding,
     RiskRule,
     ScanRequest,
     ScanSummary,
     SchedulerConfig,
     Severity,
+    UpdateUserRequest,
+    UserPublic,
+    UserRole,
+    Verify2FARequest,
 )
+from .qrcode_svg import generate_qr_svg
 from .risk_engine import RiskEngine
 from .scanner import ScopeGuardError, scan_targets_async
 from .storage import Storage
@@ -37,6 +60,11 @@ CONFIG_DIR = BASE_DIR / "config"
 DATA_DIR = BASE_DIR / "data"
 STATIC_DIR = BASE_DIR / "static"
 
+SESSION_COOKIE_NAME = "cp_session"
+SESSION_TTL_HOURS = 12
+MFA_PENDING_TTL_MINUTES = 5
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,40}$")
+
 risk_engine = RiskEngine(
     rules_path=CONFIG_DIR / "risk_rules.json",
     allowlist_path=CONFIG_DIR / "allowlist.json",
@@ -44,9 +72,62 @@ risk_engine = RiskEngine(
 storage = Storage(db_path=DATA_DIR / "sentinel.db")
 _scheduler_task: Optional[asyncio.Task] = None
 
+# Simple in-memory brute-force tracker: key -> list of failed timestamps
+_failed_attempts: Dict[str, List[float]] = defaultdict(list)
+MAX_AUTH_FAILURES = 8
+LOCKOUT_WINDOW_SEC = 300
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _record_to_public(rec: dict) -> UserPublic:
+    return UserPublic(
+        user_id=rec["user_id"],
+        username=rec["username"],
+        display_name=rec["display_name"],
+        role=UserRole(rec["role"]),
+        is_active=bool(rec["is_active"]),
+        must_change_password=bool(rec["must_change_password"]),
+        totp_enabled=bool(rec["totp_enabled"]),
+        created_at=rec["created_at"],
+        last_login_at=rec["last_login_at"],
+    )
+
+
+def _check_rate_limit(key: str) -> None:
+    now = time.time()
+    recent = [t for t in _failed_attempts[key] if now - t < LOCKOUT_WINDOW_SEC]
+    _failed_attempts[key] = recent
+    if len(recent) >= MAX_AUTH_FAILURES:
+        raise HTTPException(
+            status_code=429,
+            detail="พยายามเข้าสู่ระบบผิดพลาดหลายครั้ง กรุณารอ 5 นาทีแล้วลองใหม่",
+        )
+
+
+def _record_failure(key: str) -> None:
+    _failed_attempts[key].append(time.time())
+
+
+def _clear_failures(key: str) -> None:
+    _failed_attempts.pop(key, None)
+
+
+def _seed_default_admin_if_empty() -> None:
+    if storage.count_users() > 0:
+        return
+    default_pw = os.environ.get("SENTINEL_ADMIN_PASSWORD", "Admin@2026!")
+    storage.create_user(
+        user_id="usr-admin-001",
+        username="admin",
+        display_name="SecOps Administrator",
+        role=UserRole.ADMIN,
+        password_hash=hash_password(default_pw),
+        created_at=_utc_now_iso(),
+        must_change_password=True,
+    )
 
 
 def _sync_allowlist_to_engine() -> None:
@@ -66,6 +147,7 @@ def _seed_initial_targets_if_empty() -> None:
 
 
 def _run_demo_seed_if_empty() -> None:
+    _seed_default_admin_if_empty()
     _sync_allowlist_to_engine()
     _seed_initial_targets_if_empty()
     if storage.get_latest_scan() is not None:
@@ -162,6 +244,57 @@ def _expand_ip_or_cidr(raw_value: str) -> List[str]:
     return [str(ip_obj)]
 
 
+def _issue_session_cookie(request: Request, response: Response, user_id: str) -> None:
+    raw_token = generate_session_token()
+    now = datetime.now(timezone.utc)
+    expires = (now + timedelta(hours=SESSION_TTL_HOURS)).isoformat().replace("+00:00", "Z")
+    storage.create_session(
+        token_hash=hash_token(raw_token),
+        user_id=user_id,
+        kind="session",
+        expires_at=expires,
+        created_at=now.isoformat().replace("+00:00", "Z"),
+    )
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        max_age=SESSION_TTL_HOURS * 3600,
+        path="/",
+    )
+
+
+def get_current_user(request: Request) -> UserPublic:
+    _seed_default_admin_if_empty()
+    raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    sess = storage.get_session(hash_token(raw_token), kind="session")
+    if not sess:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    try:
+        exp = datetime.fromisoformat(sess["expires_at"].replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid session expiry")
+    if datetime.now(timezone.utc) >= exp:
+        storage.delete_session(sess["token_hash"])
+        raise HTTPException(status_code=401, detail="Session expired")
+
+    rec = storage.get_user_record_by_id(sess["user_id"])
+    if not rec or not rec["is_active"]:
+        raise HTTPException(status_code=401, detail="Account disabled or removed")
+    return _record_to_public(rec)
+
+
+def require_admin(user: UserPublic = Depends(get_current_user)) -> UserPublic:
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="ต้องใช้สิทธิ์ Admin สำหรับดำเนินการนี้")
+    return user
+
+
 async def _scheduler_loop() -> None:
     """Background polling loop that runs scheduled port scans according to SchedulerConfig."""
     while True:
@@ -210,14 +343,19 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="CloudPort Sentinel API",
-    description="Public Cloud Port & Exposure Risk Scanner supporting INET Cloud, AWS, GCP, and Azure",
-    version="1.1.0",
+    description="Public Cloud Port & Exposure Risk Scanner with 2FA & RBAC (Admin/Viewer)",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
 
 class StatusUpdatePayload(BaseModel):
     status: FindingStatus
+
+
+@app.get("/api/health")
+def health_check() -> Dict:
+    return {"status": "ok", "version": "2.0.0"}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -228,8 +366,272 @@ def serve_dashboard():
     return HTMLResponse("<h1>CloudPort Sentinel API is running. Place dashboard at static/index.html.</h1>")
 
 
+# ---------------- Authentication & 2FA Endpoints ----------------
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginRequest, request: Request, response: Response) -> Dict:
+    _seed_default_admin_if_empty()
+    uname = payload.username.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    rate_key = f"{client_ip}:{uname}"
+    _check_rate_limit(rate_key)
+
+    rec = storage.get_user_record_by_username(uname)
+    if not rec or not verify_password(payload.password, rec["password_hash"]):
+        _record_failure(rate_key)
+        raise HTTPException(status_code=401, detail="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
+    if not rec["is_active"]:
+        raise HTTPException(status_code=403, detail="บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อ Admin")
+
+    _clear_failures(rate_key)
+
+    if rec["totp_enabled"] and rec["totp_secret"]:
+        mfa_token = generate_session_token()
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(minutes=MFA_PENDING_TTL_MINUTES)).isoformat().replace("+00:00", "Z")
+        storage.create_session(
+            token_hash=hash_token(mfa_token),
+            user_id=rec["user_id"],
+            kind="mfa_pending",
+            expires_at=expires,
+            created_at=now.isoformat().replace("+00:00", "Z"),
+        )
+        return {
+            "status": "2fa_required",
+            "mfa_token": mfa_token,
+            "username": rec["username"],
+        }
+
+    storage.update_user_fields(rec["user_id"], last_login_at=_utc_now_iso())
+    _issue_session_cookie(request, response, rec["user_id"])
+    updated = storage.get_user_record_by_id(rec["user_id"])
+    return {"status": "ok", "user": _record_to_public(updated).model_dump()}
+
+
+@app.post("/api/auth/verify-2fa")
+def verify_2fa(payload: Verify2FARequest, request: Request, response: Response) -> Dict:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_key = f"2fa:{client_ip}"
+    _check_rate_limit(rate_key)
+
+    sess = storage.get_session(hash_token(payload.mfa_token), kind="mfa_pending")
+    if not sess:
+        _record_failure(rate_key)
+        raise HTTPException(status_code=401, detail="รหัสยืนยันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง")
+
+    exp = datetime.fromisoformat(sess["expires_at"].replace("Z", "+00:00"))
+    if datetime.now(timezone.utc) >= exp:
+        storage.delete_session(sess["token_hash"])
+        raise HTTPException(status_code=401, detail="รหัสยืนยันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง")
+
+    rec = storage.get_user_record_by_id(sess["user_id"])
+    if not rec or not rec["is_active"] or not rec["totp_secret"]:
+        raise HTTPException(status_code=401, detail="บัญชีไม่พร้อมใช้งาน 2FA")
+
+    ok, matched_step = verify_totp_code(
+        rec["totp_secret"],
+        payload.code,
+        window=1,
+        last_used_step=rec["last_totp_step"],
+    )
+    if not ok:
+        _record_failure(rate_key)
+        raise HTTPException(status_code=401, detail="รหัส 2FA (6 หลัก) ไม่ถูกต้องหรือถูกใช้ไปแล้ว")
+
+    _clear_failures(rate_key)
+    storage.delete_session(sess["token_hash"])
+    storage.update_user_fields(
+        rec["user_id"],
+        last_totp_step=matched_step,
+        last_login_at=_utc_now_iso(),
+    )
+    _issue_session_cookie(request, response, rec["user_id"])
+    updated = storage.get_user_record_by_id(rec["user_id"])
+    return {"status": "ok", "user": _record_to_public(updated).model_dump()}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response) -> Dict:
+    raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if raw_token:
+        storage.delete_session(hash_token(raw_token))
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    return {"status": "logged_out"}
+
+
+@app.get("/api/auth/me")
+def get_me(user: UserPublic = Depends(get_current_user)) -> Dict:
+    return user.model_dump()
+
+
+@app.post("/api/auth/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    user: UserPublic = Depends(get_current_user),
+) -> Dict:
+    rec = storage.get_user_record_by_id(user.user_id)
+    if not rec or not verify_password(payload.current_password, rec["password_hash"]):
+        raise HTTPException(status_code=400, detail="รหัสผ่านเดิมไม่ถูกต้อง")
+    updated = storage.update_user_fields(
+        user.user_id,
+        password_hash=hash_password(payload.new_password),
+        must_change_password=0,
+    )
+    return {"status": "ok", "user": updated.model_dump()}
+
+
+@app.post("/api/auth/2fa/setup")
+def setup_2fa(user: UserPublic = Depends(get_current_user)) -> Dict:
+    secret = generate_totp_secret()
+    storage.update_user_fields(user.user_id, totp_pending_secret=secret)
+    uri = build_otpauth_uri(user.username, secret)
+    qr_svg = generate_qr_svg(uri, pixel_size=210)
+    return {
+        "secret": secret,
+        "otpauth_uri": uri,
+        "qr_svg": qr_svg,
+    }
+
+
+@app.post("/api/auth/2fa/enable")
+def enable_2fa(
+    payload: Enable2FARequest,
+    user: UserPublic = Depends(get_current_user),
+) -> Dict:
+    rec = storage.get_user_record_by_id(user.user_id)
+    pending = rec["totp_pending_secret"] if rec else None
+    if not pending:
+        raise HTTPException(status_code=400, detail="ยังไม่ได้เริ่มตั้งค่า 2FA กรุณากดสร้าง QR Code ก่อน")
+    ok, matched_step = verify_totp_code(pending, payload.code, window=1)
+    if not ok:
+        raise HTTPException(status_code=400, detail="รหัส 6 หลักไม่ถูกต้อง กรุณาตรวจสอบเวลาบนมือถือและลองใหม่")
+    updated = storage.update_user_fields(
+        user.user_id,
+        totp_secret=pending,
+        totp_pending_secret=None,
+        totp_enabled=1,
+        last_totp_step=matched_step,
+    )
+    return {"status": "2fa_enabled", "user": updated.model_dump()}
+
+
+@app.post("/api/auth/2fa/disable")
+def disable_2fa(
+    payload: Disable2FARequest,
+    user: UserPublic = Depends(get_current_user),
+) -> Dict:
+    rec = storage.get_user_record_by_id(user.user_id)
+    if not rec or not verify_password(payload.password, rec["password_hash"]):
+        raise HTTPException(status_code=400, detail="รหัสผ่านไม่ถูกต้อง")
+    if rec["totp_enabled"] and rec["totp_secret"]:
+        ok, _ = verify_totp_code(rec["totp_secret"], payload.code, window=1)
+        if not ok:
+            raise HTTPException(status_code=400, detail="รหัส 2FA ไม่ถูกต้อง")
+    updated = storage.update_user_fields(
+        user.user_id,
+        totp_secret=None,
+        totp_pending_secret=None,
+        totp_enabled=0,
+        last_totp_step=None,
+    )
+    return {"status": "2fa_disabled", "user": updated.model_dump()}
+
+
+# ---------------- User Management Endpoints (Admin Only) ----------------
+
+
+@app.get("/api/users")
+def list_users(_admin: UserPublic = Depends(require_admin)) -> List[Dict]:
+    return [u.model_dump() for u in storage.list_users()]
+
+
+@app.post("/api/users")
+def create_user(
+    payload: CreateUserRequest,
+    _admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    uname = payload.username.strip().lower()
+    if not USERNAME_RE.match(uname):
+        raise HTTPException(status_code=400, detail="Username ต้องเป็น a-z, 0-9, ., _, - ยาว 3-40 ตัวอักษร")
+    if storage.get_user_record_by_username(uname):
+        raise HTTPException(status_code=409, detail=f"Username '{uname}' มีอยู่ในระบบแล้ว")
+    user = storage.create_user(
+        user_id=f"usr-{uuid.uuid4().hex[:8]}",
+        username=uname,
+        display_name=payload.display_name.strip() or uname,
+        role=payload.role,
+        password_hash=hash_password(payload.password),
+        created_at=_utc_now_iso(),
+        must_change_password=True,
+    )
+    return user.model_dump()
+
+
+@app.patch("/api/users/{user_id}")
+def update_user(
+    user_id: str,
+    payload: UpdateUserRequest,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    rec = storage.get_user_record_by_id(user_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="ไม่พบผู้ใช้งาน")
+
+    # Prevent locking out the last active Admin
+    demoting_admin = rec["role"] == "ADMIN" and (
+        (payload.role is not None and payload.role != UserRole.ADMIN)
+        or (payload.is_active is False)
+    )
+    if demoting_admin and storage.count_active_admins() <= 1:
+        raise HTTPException(status_code=400, detail="ไม่สามารถลดสิทธิ์หรือปิด Admin คนสุดท้ายของระบบได้")
+    if user_id == admin.user_id and payload.is_active is False:
+        raise HTTPException(status_code=400, detail="ไม่สามารถปิดบัญชีที่กำลังใช้งานอยู่ได้")
+
+    updates = {}
+    if payload.display_name is not None:
+        updates["display_name"] = payload.display_name.strip() or rec["username"]
+    if payload.role is not None:
+        updates["role"] = payload.role.value
+    if payload.is_active is not None:
+        updates["is_active"] = 1 if payload.is_active else 0
+        if not payload.is_active:
+            storage.delete_user_sessions(user_id)
+    if payload.new_password:
+        updates["password_hash"] = hash_password(payload.new_password)
+        updates["must_change_password"] = 1
+        storage.delete_user_sessions(user_id)
+    if payload.reset_2fa:
+        updates["totp_secret"] = None
+        updates["totp_pending_secret"] = None
+        updates["totp_enabled"] = 0
+        updates["last_totp_step"] = None
+
+    updated = storage.update_user_fields(user_id, **updates)
+    return updated.model_dump()
+
+
+@app.delete("/api/users/{user_id}")
+def delete_user(
+    user_id: str,
+    admin: UserPublic = Depends(require_admin),
+) -> Dict:
+    if user_id == admin.user_id:
+        raise HTTPException(status_code=400, detail="ไม่สามารถลบบัญชีของตัวเองได้")
+    rec = storage.get_user_record_by_id(user_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="ไม่พบผู้ใช้งาน")
+    if rec["role"] == "ADMIN" and rec["is_active"] and storage.count_active_admins() <= 1:
+        raise HTTPException(status_code=400, detail="ไม่สามารถลบ Admin คนสุดท้ายของระบบได้")
+    storage.delete_user(user_id)
+    return {"deleted": user_id}
+
+
+# ---------------- Dashboard & Scanner Endpoints (Protected) ----------------
+
+
 @app.get("/api/overview")
-def get_overview() -> Dict:
+def get_overview(user: UserPublic = Depends(get_current_user)) -> Dict:
     _run_demo_seed_if_empty()
     latest = storage.get_latest_scan()
     findings = storage.get_findings()
@@ -250,7 +652,8 @@ def get_overview() -> Dict:
             new_drift_count=sum(1 for f in findings if f.is_new_drift and f.status == FindingStatus.OPEN),
         )
 
-    return {
+    payload: Dict = {
+        "user": user.model_dump(),
         "summary": latest.model_dump() if latest else None,
         "findings": [f.model_dump() for f in findings],
         "drift_events": [e.model_dump() for e in drift],
@@ -259,16 +662,19 @@ def get_overview() -> Dict:
         "targets": [t.model_dump() for t in targets],
         "scheduler": scheduler.model_dump(),
     }
+    if user.role == UserRole.ADMIN:
+        payload["users"] = [u.model_dump() for u in storage.list_users()]
+    return payload
 
 
 @app.get("/api/targets")
-def list_targets() -> List[Dict]:
+def list_targets(_user: UserPublic = Depends(get_current_user)) -> List[Dict]:
     _seed_initial_targets_if_empty()
     return [t.model_dump() for t in storage.list_targets()]
 
 
 @app.post("/api/targets")
-def create_target(req: CreateTargetRequest) -> Dict:
+def create_target(req: CreateTargetRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
     try:
         ips = _expand_ip_or_cidr(req.public_ip)
     except ValueError as exc:
@@ -299,12 +705,7 @@ def create_target(req: CreateTargetRequest) -> Dict:
 
 
 @app.post("/api/targets/bulk")
-def create_targets_bulk(req: BulkTargetsRequest) -> Dict:
-    """
-    Accepts newline-separated entries:
-      203.154.82.50
-      203.154.82.51,erp-api-01,somchai@company.co.th,INET Cloud
-    """
+def create_targets_bulk(req: BulkTargetsRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
     added: List[Dict] = []
     errors: List[str] = []
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -349,7 +750,7 @@ def create_targets_bulk(req: BulkTargetsRequest) -> Dict:
 
 
 @app.delete("/api/targets/{asset_id}")
-def delete_target(asset_id: str) -> Dict:
+def delete_target(asset_id: str, _admin: UserPublic = Depends(require_admin)) -> Dict:
     deleted = storage.delete_target(asset_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Target not found")
@@ -357,12 +758,12 @@ def delete_target(asset_id: str) -> Dict:
 
 
 @app.get("/api/scheduler")
-def get_scheduler() -> Dict:
+def get_scheduler(_user: UserPublic = Depends(get_current_user)) -> Dict:
     return storage.get_scheduler_config().model_dump()
 
 
 @app.put("/api/scheduler")
-def update_scheduler(cfg: SchedulerConfig) -> Dict:
+def update_scheduler(cfg: SchedulerConfig, _admin: UserPublic = Depends(require_admin)) -> Dict:
     next_run = (
         (datetime.now(timezone.utc) + timedelta(minutes=cfg.interval_minutes))
         .isoformat()
@@ -382,6 +783,7 @@ def list_findings(
     provider: Optional[str] = None,
     severity: Optional[str] = None,
     status: Optional[str] = None,
+    _user: UserPublic = Depends(get_current_user),
 ) -> List[Dict]:
     _run_demo_seed_if_empty()
     items = storage.get_findings()
@@ -395,7 +797,11 @@ def list_findings(
 
 
 @app.patch("/api/findings/{finding_id}/status")
-def patch_finding_status(finding_id: str, payload: StatusUpdatePayload) -> Dict:
+def patch_finding_status(
+    finding_id: str,
+    payload: StatusUpdatePayload,
+    _admin: UserPublic = Depends(require_admin),
+) -> Dict:
     updated = storage.update_finding_status(finding_id, payload.status)
     if not updated:
         raise HTTPException(status_code=404, detail="Finding not found")
@@ -403,13 +809,13 @@ def patch_finding_status(finding_id: str, payload: StatusUpdatePayload) -> Dict:
 
 
 @app.get("/api/allowlist")
-def get_allowlist() -> List[Dict]:
+def get_allowlist(_user: UserPublic = Depends(get_current_user)) -> List[Dict]:
     _sync_allowlist_to_engine()
     return [a.model_dump() for a in storage.list_allowlist()]
 
 
 @app.post("/api/allowlist")
-def add_allowlist(entry: AllowlistEntry) -> Dict:
+def add_allowlist(entry: AllowlistEntry, _admin: UserPublic = Depends(require_admin)) -> Dict:
     storage.upsert_allowlist(entry)
     _sync_allowlist_to_engine()
     for f in storage.get_findings():
@@ -419,7 +825,7 @@ def add_allowlist(entry: AllowlistEntry) -> Dict:
 
 
 @app.delete("/api/allowlist/{entry_id}")
-def remove_allowlist(entry_id: str) -> Dict:
+def remove_allowlist(entry_id: str, _admin: UserPublic = Depends(require_admin)) -> Dict:
     deleted = storage.delete_allowlist(entry_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Allowlist entry not found")
@@ -428,12 +834,12 @@ def remove_allowlist(entry_id: str) -> Dict:
 
 
 @app.get("/api/rules")
-def get_rules() -> List[Dict]:
+def get_rules(_user: UserPublic = Depends(get_current_user)) -> List[Dict]:
     return [r.model_dump() for r in sorted(risk_engine.rules_by_port.values(), key=lambda x: x.port)]
 
 
 @app.post("/api/rules")
-def upsert_rule(rule: RiskRule) -> Dict:
+def upsert_rule(rule: RiskRule, _admin: UserPublic = Depends(require_admin)) -> Dict:
     risk_engine.rules_by_port[rule.port] = rule
     return rule.model_dump()
 
@@ -476,7 +882,6 @@ async def execute_scan(req: ScanRequest) -> Dict:
 
         scanned_set = set(target_ips)
         assets_scanned = len(scanned_set)
-        # Preserve findings for untouched IPs when doing a targeted single-IP/subset scan
         if req.custom_targets:
             for prev in previous_findings:
                 if prev.public_ip not in scanned_set:
@@ -532,5 +937,5 @@ async def execute_scan(req: ScanRequest) -> Dict:
 
 
 @app.post("/api/scans/run")
-async def run_scan(req: ScanRequest) -> Dict:
+async def run_scan(req: ScanRequest, _admin: UserPublic = Depends(require_admin)) -> Dict:
     return await execute_scan(req)

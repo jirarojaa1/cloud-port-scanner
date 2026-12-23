@@ -173,3 +173,60 @@ class SchedulerConfig(BaseModel):
     next_run_at: Optional[str] = None
 
 
+class UserRole(str, Enum):
+    ADMIN = "ADMIN"
+    VIEWER = "VIEWER"
+
+
+class UserPublic(BaseModel):
+    user_id: str
+    username: str
+    display_name: str
+    role: UserRole
+    is_active: bool = True
+    must_change_password: bool = False
+    totp_enabled: bool = False
+    created_at: str
+    last_login_at: Optional[str] = None
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class Verify2FARequest(BaseModel):
+    mfa_token: str
+    code: str
+
+
+class Enable2FARequest(BaseModel):
+    code: str
+
+
+class Disable2FARequest(BaseModel):
+    password: str
+    code: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class CreateUserRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=40)
+    display_name: str = ""
+    password: str = Field(min_length=8, max_length=128)
+    role: UserRole = UserRole.VIEWER
+
+
+class UpdateUserRequest(BaseModel):
+    display_name: Optional[str] = None
+    role: Optional[UserRole] = None
+    is_active: Optional[bool] = None
+    new_password: Optional[str] = Field(default=None, min_length=8, max_length=128)
+    reset_2fa: bool = False
+
+
+
