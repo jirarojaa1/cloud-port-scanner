@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "2.0",
   "default_unknown_port_severity": "MEDIUM",
   "safe_public_ports": [80, 443],
   "rules": [
@@ -49,6 +49,24 @@
       "remediation": "Disable public NAT/Firewall rule for 1433 and route access through internal network."
     },
     {
+      "port": 1521,
+      "protocol": "tcp",
+      "service": "Oracle Database TNS",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "Oracle TNS Listener exposed to the internet risks listener poisoning and direct database compromise.",
+      "remediation": "Restrict port 1521 to private application subnet and enable SQLNET encryption."
+    },
+    {
+      "port": 11211,
+      "protocol": "tcp",
+      "service": "Memcached",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "Unauthenticated Memcached leaks sensitive cached session tokens and PII.",
+      "remediation": "Bind Memcached to 127.0.0.1 or internal VPC only and block port 11211 externally."
+    },
+    {
       "port": 9200,
       "protocol": "tcp",
       "service": "Elasticsearch / OpenSearch",
@@ -56,6 +74,60 @@
       "category": "Search / Analytics",
       "description": "Elasticsearch REST API exposed publicly risks full index exfiltration or deletion.",
       "remediation": "Restrict port 9200 to internal VPC/VDC CIDR and enforce TLS + authentication."
+    },
+    {
+      "port": 9300,
+      "protocol": "tcp",
+      "service": "Elasticsearch Transport",
+      "severity": "CRITICAL",
+      "category": "Search / Analytics",
+      "description": "Internal Elasticsearch cluster transport port exposed publicly risks rogue node joining.",
+      "remediation": "Block TCP 9300 at firewall/edge gateway immediately."
+    },
+    {
+      "port": 5984,
+      "protocol": "tcp",
+      "service": "CouchDB",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "CouchDB HTTP API exposed publicly risks unauthorized database modification.",
+      "remediation": "Restrict TCP 5984 to private subnet and require strong authentication."
+    },
+    {
+      "port": 9042,
+      "protocol": "tcp",
+      "service": "Apache Cassandra CQL",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "Cassandra CQL port exposed publicly risks full keyspace read/write access.",
+      "remediation": "Restrict port 9042 to private VPC and enable PasswordAuthenticator + TLS."
+    },
+    {
+      "port": 8123,
+      "protocol": "tcp",
+      "service": "ClickHouse HTTP",
+      "severity": "CRITICAL",
+      "category": "Database / Cache",
+      "description": "ClickHouse HTTP interface exposed to internet risks unauthorized analytical queries and data exfiltration.",
+      "remediation": "Restrict port 8123 to internal subnet and enforce authentication + HTTPS."
+    },
+    {
+      "port": 2181,
+      "protocol": "tcp",
+      "service": "Apache ZooKeeper",
+      "severity": "CRITICAL",
+      "category": "Cluster Coordination",
+      "description": "Unauthenticated ZooKeeper exposes cluster metadata, configs, and secrets.",
+      "remediation": "Block TCP 2181 from public internet and isolate in private cluster subnet."
+    },
+    {
+      "port": 2379,
+      "protocol": "tcp",
+      "service": "etcd Client API",
+      "severity": "CRITICAL",
+      "category": "Container / Control Plane",
+      "description": "Publicly accessible etcd exposes all Kubernetes cluster secrets and allows full cluster takeover.",
+      "remediation": "Block port 2379 externally immediately and enforce mTLS client certificates."
     },
     {
       "port": 2375,
@@ -67,6 +139,15 @@
       "remediation": "Disable TCP socket 2375 immediately and bind Docker to local Unix socket only."
     },
     {
+      "port": 2376,
+      "protocol": "tcp",
+      "service": "Docker Daemon API (TLS)",
+      "severity": "HIGH",
+      "category": "Container / Control Plane",
+      "description": "Docker TLS daemon reachable from 0.0.0.0/0 expands host control-plane exposure.",
+      "remediation": "Restrict port 2376 to management bastion IP and verify strict client-cert auth."
+    },
+    {
       "port": 6443,
       "protocol": "tcp",
       "service": "Kubernetes API Server",
@@ -74,6 +155,15 @@
       "category": "Container / Control Plane",
       "description": "Kubernetes API server reachable from 0.0.0.0/0 expands cluster control-plane attack surface.",
       "remediation": "Restrict authorized source CIDRs to corporate VPN/office egress IPs or private endpoint."
+    },
+    {
+      "port": 10250,
+      "protocol": "tcp",
+      "service": "Kubernetes Kubelet API",
+      "severity": "CRITICAL",
+      "category": "Container / Control Plane",
+      "description": "Exposed Kubelet API can allow remote command execution inside running pods if misconfigured.",
+      "remediation": "Block TCP 10250 on all external firewalls and disable anonymous-auth."
     },
     {
       "port": 3389,
@@ -92,6 +182,42 @@
       "category": "File Sharing",
       "description": "SMB exposed over the public internet is vulnerable to credential relay and lateral movement.",
       "remediation": "Block TCP 445 on Edge Gateway / Security Group immediately."
+    },
+    {
+      "port": 135,
+      "protocol": "tcp",
+      "service": "Microsoft RPC Endpoint Mapper",
+      "severity": "HIGH",
+      "category": "Remote Access",
+      "description": "Windows RPC exposed publicly leaks internal service endpoints and invites exploitation.",
+      "remediation": "Block TCP 135 at perimeter firewall."
+    },
+    {
+      "port": 139,
+      "protocol": "tcp",
+      "service": "NetBIOS Session Service",
+      "severity": "HIGH",
+      "category": "File Sharing",
+      "description": "Legacy NetBIOS file sharing exposed publicly increases enumeration and lateral-movement risk.",
+      "remediation": "Block TCP 139 on perimeter firewall and disable NetBIOS over TCP/IP."
+    },
+    {
+      "port": 5985,
+      "protocol": "tcp",
+      "service": "WinRM (HTTP)",
+      "severity": "CRITICAL",
+      "category": "Remote Access",
+      "description": "Unencrypted Windows Remote Management exposed publicly allows remote PowerShell administration attacks.",
+      "remediation": "Block TCP 5985 from public internet and restrict to management VLAN/VPN."
+    },
+    {
+      "port": 5986,
+      "protocol": "tcp",
+      "service": "WinRM (HTTPS)",
+      "severity": "HIGH",
+      "category": "Remote Access",
+      "description": "Windows Remote Management reachable from public internet invites automated brute-force.",
+      "remediation": "Restrict TCP 5986 to authorized bastion or corporate VPN CIDRs."
     },
     {
       "port": 23,
@@ -130,13 +256,94 @@
       "remediation": "Disable public port 5900 and tunnel via SSH or VPN."
     },
     {
-      "port": 8080,
+      "port": 2049,
       "protocol": "tcp",
-      "service": "HTTP Alt / Admin Console",
+      "service": "NFS (Network File System)",
+      "severity": "CRITICAL",
+      "category": "File Sharing",
+      "description": "NFS exposed to internet can allow unauthenticated mount of shared filesystems.",
+      "remediation": "Block TCP 2049 externally and restrict NFS exports to private VPC IPs."
+    },
+    {
+      "port": 873,
+      "protocol": "tcp",
+      "service": "Rsync Daemon",
+      "severity": "HIGH",
+      "category": "File Sharing",
+      "description": "Public Rsync daemon often allows anonymous module listing or unauthenticated file sync.",
+      "remediation": "Disable public Rsync daemon and transfer files over SSH/VPN."
+    },
+    {
+      "port": 389,
+      "protocol": "tcp",
+      "service": "LDAP (Cleartext)",
+      "severity": "HIGH",
+      "category": "Directory / Identity",
+      "description": "Plaintext LDAP exposed publicly leaks directory structure and credentials.",
+      "remediation": "Block TCP 389 externally and keep Active Directory/LDAP strictly internal."
+    },
+    {
+      "port": 636,
+      "protocol": "tcp",
+      "service": "LDAPS",
+      "severity": "HIGH",
+      "category": "Directory / Identity",
+      "description": "Directory service reachable from public internet invites password spraying against domain accounts.",
+      "remediation": "Restrict TCP 636 to internal network or VPN."
+    },
+    {
+      "port": 5672,
+      "protocol": "tcp",
+      "service": "RabbitMQ AMQP",
+      "severity": "HIGH",
+      "category": "Message Queue",
+      "description": "Message broker exposed publicly risks message interception and injection.",
+      "remediation": "Move RabbitMQ to private subnet and block public port 5672."
+    },
+    {
+      "port": 15672,
+      "protocol": "tcp",
+      "service": "RabbitMQ Management UI",
+      "severity": "HIGH",
+      "category": "Monitoring / Admin",
+      "description": "RabbitMQ management console exposed publicly is a frequent target for default-credential attacks.",
+      "remediation": "Restrict port 15672 to internal admin subnet or VPN."
+    },
+    {
+      "port": 9092,
+      "protocol": "tcp",
+      "service": "Apache Kafka Broker",
+      "severity": "CRITICAL",
+      "category": "Message Queue",
+      "description": "Publicly exposed Kafka broker often lacks authentication, risking streaming data leakage.",
+      "remediation": "Keep Kafka brokers on private subnet only and enable SASL/SCRAM + TLS."
+    },
+    {
+      "port": 8086,
+      "protocol": "tcp",
+      "service": "InfluxDB HTTP API",
+      "severity": "HIGH",
+      "category": "Database / Cache",
+      "description": "InfluxDB time-series API exposed publicly risks telemetry leakage or unauthorized writes.",
+      "remediation": "Restrict port 8086 to internal monitoring subnet."
+    },
+    {
+      "port": 5601,
+      "protocol": "tcp",
+      "service": "Kibana Dashboard",
+      "severity": "HIGH",
+      "category": "Monitoring / Admin",
+      "description": "Kibana log analytics UI exposed publicly can leak sensitive application logs and credentials.",
+      "remediation": "Place Kibana behind SSO/VPN and block direct public access to port 5601."
+    },
+    {
+      "port": 3000,
+      "protocol": "tcp",
+      "service": "Grafana / Dev App Server",
       "severity": "MEDIUM",
       "category": "Web / Admin",
-      "description": "Alternate HTTP port frequently hosts staging apps, Jenkins, or unencrypted admin consoles.",
-      "remediation": "Place behind HTTPS reverse proxy/WAF or restrict to internal network."
+      "description": "Grafana or development web server exposed directly on port 3000 without WAF/HTTPS.",
+      "remediation": "Put behind HTTPS reverse proxy with SSO or restrict to corporate VPN."
     },
     {
       "port": 9090,
@@ -146,6 +353,87 @@
       "category": "Monitoring / Admin",
       "description": "Monitoring or management UI exposed publicly leaks internal topology and metrics.",
       "remediation": "Restrict port 9090 to internal monitoring subnet only."
+    },
+    {
+      "port": 9443,
+      "protocol": "tcp",
+      "service": "Portainer / HTTPS Admin UI",
+      "severity": "HIGH",
+      "category": "Container / Control Plane",
+      "description": "Container management UI exposed to public internet risks full Docker/K8s takeover.",
+      "remediation": "Restrict port 9443 to corporate VPN/office egress IPs only."
+    },
+    {
+      "port": 8500,
+      "protocol": "tcp",
+      "service": "HashiCorp Consul UI/API",
+      "severity": "CRITICAL",
+      "category": "Cluster Coordination",
+      "description": "Exposed Consul HTTP API leaks service discovery catalog and can allow remote script execution.",
+      "remediation": "Block TCP 8500 externally and enable Consul ACLs + TLS."
+    },
+    {
+      "port": 8200,
+      "protocol": "tcp",
+      "service": "HashiCorp Vault API",
+      "severity": "HIGH",
+      "category": "Secrets Management",
+      "description": "Secrets management endpoint reachable from 0.0.0.0/0 increases credential-theft attack surface.",
+      "remediation": "Restrict TCP 8200 to private network or authorized VPN CIDRs."
+    },
+    {
+      "port": 10000,
+      "protocol": "tcp",
+      "service": "Webmin / Backup Management",
+      "severity": "HIGH",
+      "category": "Monitoring / Admin",
+      "description": "Server administration panel exposed publicly is frequently targeted by automated exploits.",
+      "remediation": "Block TCP 10000 externally and access only via VPN or SSH tunnel."
+    },
+    {
+      "port": 8080,
+      "protocol": "tcp",
+      "service": "HTTP Alt / Admin Console",
+      "severity": "MEDIUM",
+      "category": "Web / Admin",
+      "description": "Alternate HTTP port frequently hosts staging apps, Jenkins, or unencrypted admin consoles.",
+      "remediation": "Place behind HTTPS reverse proxy/WAF or restrict to internal network."
+    },
+    {
+      "port": 8443,
+      "protocol": "tcp",
+      "service": "HTTPS Alt / Management Console",
+      "severity": "MEDIUM",
+      "category": "Web / Admin",
+      "description": "Alternate HTTPS port often hosts management consoles (Tomcat, vCenter, Plesk, proxies).",
+      "remediation": "Verify authentication/WAF protection or restrict source IP to admin VPN."
+    },
+    {
+      "port": 8000,
+      "protocol": "tcp",
+      "service": "HTTP Dev / API Server",
+      "severity": "MEDIUM",
+      "category": "Web / Admin",
+      "description": "Common development/API server port (Django/FastAPI/Uvicorn) exposed directly without Nginx/WAF.",
+      "remediation": "Bind application server to 127.0.0.1 and expose only via hardened Nginx HTTPS (443)."
+    },
+    {
+      "port": 8888,
+      "protocol": "tcp",
+      "service": "Jupyter Notebook / Alt HTTP",
+      "severity": "HIGH",
+      "category": "Web / Admin",
+      "description": "Port 8888 commonly hosts Jupyter Notebook or admin consoles that allow code execution if weakly protected.",
+      "remediation": "Disable public access to port 8888 and tunnel via SSH/VPN."
+    },
+    {
+      "port": 25,
+      "protocol": "tcp",
+      "service": "SMTP Mail Server",
+      "severity": "MEDIUM",
+      "category": "Mail",
+      "description": "Public SMTP endpoint should be verified to prevent open mail relay abuse.",
+      "remediation": "Ensure strict relay restrictions, SPF/DKIM/DMARC, and TLS (STARTTLS)."
     },
     {
       "port": 80,

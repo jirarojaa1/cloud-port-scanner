@@ -64,6 +64,7 @@ from .models import (
     UserRole,
     Verify2FARequest,
 )
+from .port_profiles import build_port_profiles, resolve_scan_ports
 from .qrcode_svg import generate_qr_svg
 from .risk_engine import RiskEngine
 from .scanner import ScopeGuardError, detect_scanner_capabilities, scan_targets_async
@@ -529,6 +530,8 @@ async def _scheduler_loop() -> None:
                     providers=["INET Cloud", "AWS", "GCP", "Azure", "Custom"],
                     mode=cfg.mode,
                     target_tier=cfg.target_tier,
+                    port_profile=cfg.port_profile,
+                    custom_ports=cfg.custom_ports,
                     rate_pps=cfg.rate_pps,
                     rate_limit_concurrency=cfg.concurrency,
                     timeout_sec=cfg.timeout_sec,
@@ -1190,6 +1193,10 @@ def get_overview(user: UserPublic = Depends(get_verified_user)) -> Dict:
         "drift_events": [e.model_dump() for e in drift],
         "allowlist": [a.model_dump() for a in allowlist],
         "rules": [r.model_dump() for r in sorted(risk_engine.rules_by_port.values(), key=lambda x: x.port)],
+        "port_profiles": [
+            {k: v for k, v in prof.items() if k != "ports"}
+            for prof in build_port_profiles(risk_engine.get_default_scan_ports()).values()
+        ],
         "scheduler": scheduler.model_dump(),
         "capabilities": caps,
         "latest_job": latest_job.model_dump() if latest_job else None,
@@ -1202,6 +1209,14 @@ def get_overview(user: UserPublic = Depends(get_verified_user)) -> Dict:
         payload["alert_config"] = storage.get_alert_config().model_dump()
         payload["audit_page"] = storage.query_audit_logs_paginated(page=1, page_size=30)
     return payload
+
+
+@app.get("/api/port-profiles")
+def get_port_profiles(_user: UserPublic = Depends(get_verified_user)) -> List[Dict]:
+    return [
+        {k: v for k, v in prof.items() if k != "ports"}
+        for prof in build_port_profiles(risk_engine.get_default_scan_ports()).values()
+    ]
 
 
 @app.get("/api/targets/page")
@@ -1361,6 +1376,17 @@ def update_scheduler(
     request: Request,
     admin: UserPublic = Depends(require_admin),
 ) -> Dict:
+    try:
+        resolved_ports, norm_prof = resolve_scan_ports(
+            port_profile=cfg.port_profile,
+            custom_ports=cfg.custom_ports,
+            explicit_ports=None,
+            risk_rule_ports=risk_engine.get_default_scan_ports(),
+            target_count=1,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    cfg.port_profile = norm_prof
     next_run = (
         (datetime.now(timezone.utc) + timedelta(minutes=cfg.interval_minutes))
         .isoformat()
@@ -1372,7 +1398,14 @@ def update_scheduler(
     cfg.last_run_at = existing.last_run_at
     cfg.next_run_at = next_run
     storage.save_scheduler_config(cfg)
-    _audit(admin.username, admin.role.value, "SCHEDULER_UPDATED", target=f"{cfg.interval_minutes}m", request=request, details=f"enabled={cfg.enabled}, tier={cfg.target_tier}, rate={cfg.rate_pps}pps")
+    _audit(
+        admin.username,
+        admin.role.value,
+        "SCHEDULER_UPDATED",
+        target=f"{cfg.interval_minutes}m",
+        request=request,
+        details=f"enabled={cfg.enabled}, tier={cfg.target_tier}, profile={norm_prof}({len(resolved_ports)}p), rate={cfg.rate_pps}pps",
+    )
     return cfg.model_dump()
 
 
@@ -1546,7 +1579,6 @@ async def execute_scan(
     assets_scanned = 0
 
     if req.mode == "live_tcp":
-        ports = req.ports or risk_engine.get_default_scan_ports()
         registered = storage.list_targets(
             providers=None if req.custom_targets else req.providers,
             tier="ALL" if req.custom_targets else req.target_tier,
@@ -1557,11 +1589,24 @@ async def execute_scan(
         if not target_ips:
             raise HTTPException(status_code=400, detail="ไม่พบ Public IP เป้าหมายสำหรับสแกน")
 
+        try:
+            ports, norm_profile = resolve_scan_ports(
+                port_profile=req.port_profile,
+                custom_ports=req.custom_ports,
+                explicit_ports=req.ports,
+                risk_rule_ports=risk_engine.get_default_scan_ports(),
+                target_count=len(set(target_ips)),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         _enforce_scope_policy(target_ips, actor_username=actor_username, actor_role=actor_role)
 
         if job:
             job.status = "RUNNING"
             job.stage = "DISCOVERY"
+            job.port_profile = norm_profile
+            job.ports_count = len(ports)
             job.total_targets = len(set(target_ips))
             storage.save_scan_job(job)
 
@@ -1680,8 +1725,26 @@ async def run_scan(
     admin: UserPublic = Depends(require_admin),
 ) -> Dict:
     est_targets = len(req.custom_targets) if req.custom_targets else storage.count_targets()
-    _audit(admin.username, admin.role.value, "SCAN_STARTED", target=f"{est_targets} IPs", request=request, details=f"mode={req.mode}, tier={req.target_tier}, rate={req.rate_pps}pps")
-    should_run_bg = req.async_job or (req.mode == "live_tcp" and est_targets > 25)
+    try:
+        resolved_ports, norm_profile = resolve_scan_ports(
+            port_profile=req.port_profile,
+            custom_ports=req.custom_ports,
+            explicit_ports=req.ports,
+            risk_rule_ports=risk_engine.get_default_scan_ports(),
+            target_count=max(1, est_targets),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _audit(
+        admin.username,
+        admin.role.value,
+        "SCAN_STARTED",
+        target=f"{est_targets} IPs",
+        request=request,
+        details=f"mode={req.mode}, tier={req.target_tier}, profile={norm_profile}({len(resolved_ports)}p), rate={req.rate_pps}pps",
+    )
+    should_run_bg = req.async_job or (req.mode == "live_tcp" and (est_targets > 25 or len(resolved_ports) > 100))
 
     if should_run_bg:
         caps = detect_scanner_capabilities()
@@ -1694,6 +1757,8 @@ async def run_scan(
             engine_used=caps["preferred_engine"],
             providers=req.providers,
             target_tier=req.target_tier,
+            port_profile=norm_profile,
+            ports_count=len(resolved_ports),
             total_targets=est_targets,
             processed_targets=0,
             open_ports_found=0,
@@ -1730,6 +1795,8 @@ async def run_scan(
             engine_used=caps["preferred_engine"],
             providers=req.providers,
             target_tier=req.target_tier,
+            port_profile=norm_profile,
+            ports_count=len(resolved_ports),
             total_targets=est_targets,
             processed_targets=0,
             open_ports_found=0,

@@ -468,6 +468,14 @@
           <button type="submit" class="admin-only px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">
             บันทึกการตั้งค่า
           </button>
+          <div class="sm:col-span-3">
+            <label for="sched-port-profile" class="block text-[var(--muted-foreground)] mb-1">ช่วงพอร์ต / โปรไฟล์ Auto-Scan</label>
+            <select id="sched-port-profile" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></select>
+          </div>
+          <div id="sched-custom-ports-wrap" class="hidden sm:col-span-3">
+            <label for="sched-custom-ports" class="block text-[var(--muted-foreground)] mb-1">กำหนดช่วงพอร์ตเอง (เช่น 22,80,443,8000-8100)</label>
+            <input id="sched-custom-ports" type="text" placeholder="22,80,443,3306,6379,8000-8100" class="admin-input w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono" />
+          </div>
         </form>
       </div>
 
@@ -936,11 +944,12 @@
 
   <!-- Run Scan Modal -->
   <div id="scan-modal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4">
+    <div class="w-full max-w-lg rounded-xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between">
         <h2 class="text-base font-semibold">เริ่มสแกน Public Cloud ใหม่ (Background Job)</h2>
         <button id="btn-close-scan-modal" type="button" class="text-xs px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] cursor-pointer">✕</button>
       </div>
+      <div id="scan-modal-error" class="hidden rounded-lg p-2.5 text-xs sev-CRITICAL"></div>
       <div class="space-y-3 text-xs">
         <div>
           <div class="font-medium mb-1.5">เลือก Cloud Providers</div>
@@ -965,6 +974,18 @@
               <option value="ALL">ALL (ทุก IP)</option>
               <option value="CRITICAL">CRITICAL เท่านั้น</option>
             </select>
+          </div>
+        </div>
+        <div class="space-y-2 p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <div>
+            <label class="block font-medium mb-1" for="scan-port-profile">ช่วงพอร์ต / โปรไฟล์ตรวจสอบช่องโหว่ (Port Scan Profile)</label>
+            <select id="scan-port-profile" class="w-full px-2.5 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]"></select>
+          </div>
+          <p id="scan-profile-desc" class="text-xs text-[var(--muted-foreground)] leading-relaxed"></p>
+          <div id="scan-custom-ports-wrap" class="hidden pt-1 space-y-1">
+            <label class="block font-medium" for="scan-custom-ports-input">ระบุพอร์ตหรือช่วงพอร์ตเอง (Custom Port Range)</label>
+            <input id="scan-custom-ports-input" type="text" placeholder="เช่น 22,80,443,3306,8000-8100,9000-9050" class="w-full px-2.5 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] font-mono text-xs" />
+            <p class="text-xs text-[var(--muted-foreground)]">รองรับพอร์ตเดี่ยวและช่วงพอร์ต (1–65535) · สแกน ≤20 IPs ใส่ได้ถึง 1-65535, สแกน &gt;20 IPs จำกัดสูงสุด 2,000 พอร์ต</p>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -1031,6 +1052,16 @@
       { user_id: "usr-viewer-001", username: "viewer", display_name: "SOC Analyst (Viewer)", role: "VIEWER", is_active: true, must_change_password: false, totp_enabled: true, created_at: "2026-12-23T06:05:00Z", last_login_at: "2026-12-23T06:20:00Z" }
     ];
 
+    const DEFAULT_PORT_PROFILES = [
+      { id: "critical_risk", label: "High-Risk & Cloud Exposure (แนะนำ)", description: "สแกนพอร์ตเสี่ยงสำคัญทั้งหมด: DB, Remote Access, Container, Admin UI และ Web", ports_count: 50, preview: "21-23,25,80,443,1433,3306,3389,5432,6379,8080,9200,27017,...", speed_hint: "เร็วมาก (เหมาะกับสแกนทุกวัน / 10,000+ IPs)" },
+      { id: "web_app", label: "Web, API & Admin Consoles", description: "โฟกัสพอร์ตเว็บ, API, Staging, Grafana, Kibana, Jenkins, Portainer, Consul, Vault, Webmin", ports_count: 24, preview: "80,443,3000,5601,8000,8080,8443,8888,9090,9443,10000,...", speed_hint: "เร็วมาก" },
+      { id: "database_cache", label: "Database, Cache & Message Queue", description: "ตรวจจับฐานข้อมูลและ Queue ที่เปิดออกสาธารณะ (Redis, MongoDB, MySQL, Postgres, MSSQL, Oracle, ES, Kafka)", ports_count: 19, preview: "1433,1521,2181,2379,3306,5432,5672,6379,9092,9200,11211,27017", speed_hint: "เร็วมาก" },
+      { id: "remote_infra", label: "Remote Access, File Share & Container", description: "ตรวจจับ RDP, SSH, Telnet, SMB, FTP, VNC, WinRM, NFS, LDAP, Docker API, K8s API/Kubelet", ports_count: 24, preview: "21-23,135,139,389,445,873,2049,2375-2376,3389,5900,5985-5986,6443,10250", speed_hint: "เร็วมาก" },
+      { id: "well_known_1024", label: "Well-Known System Ports (1-1024)", description: "สแกนพอร์ตมาตรฐานระบบทั้งหมด 1-1024 เพื่อตรวจหาบริการเก่าหรือพอร์ตที่ไม่ได้รับอนุญาต", ports_count: 1024, preview: "1-1024", speed_hint: "ปานกลาง (แนะนำใช้กับ Critical Tier)" },
+      { id: "top_enterprise", label: "Deep Enterprise Audit (1-1024 + High-Risk)", description: "สแกนลึกครบทั้งพอร์ต 1-1024 และพอร์ตฐานข้อมูล/Container/Admin ทั้งหมด (1,060+ พอร์ต)", ports_count: 1066, preview: "1-1024 + high-risk ports", speed_hint: "ลึก (แนะนำสำหรับ Audit รายสัปดาห์)" },
+      { id: "custom", label: "กำหนดช่วงพอร์ตเอง (Custom Port Range)", description: "ระบุพอร์ตหรือช่วงพอร์ตเองได้ เช่น 22,80,443,8000-8100,9000-9100", ports_count: 0, preview: "เช่น 22,80,443,8000-8100", speed_hint: "ขึ้นอยู่กับจำนวนพอร์ตที่กำหนด" }
+    ];
+
     const state = {
       apiAvailable: false,
       authToken: sessionStorage.getItem("cp_token") || null,
@@ -1050,9 +1081,10 @@
       alertConfig: { enabled: false, channel_type: "slack", webhook_url: "", min_severity: "HIGH", only_new_drift: true, cooldown_minutes: 60 },
       drift: JSON.parse(JSON.stringify(INITIAL_DRIFT)),
       rules: JSON.parse(JSON.stringify(INITIAL_RULES)),
+      portProfiles: JSON.parse(JSON.stringify(DEFAULT_PORT_PROFILES)),
       allowlist: JSON.parse(JSON.stringify(INITIAL_ALLOWLIST)),
       users: JSON.parse(JSON.stringify(DEMO_USERS)),
-      scheduler: { enabled: true, interval_minutes: 60, mode: "live_tcp", target_tier: "ALL", rate_pps: 1500, concurrency: 200 },
+      scheduler: { enabled: true, interval_minutes: 60, mode: "live_tcp", target_tier: "ALL", port_profile: "critical_risk", custom_ports: "", rate_pps: 1500, concurrency: 200 },
       selectedFindingId: null,
       resetPwTargetUserId: null,
       activeTab: "exposures"
@@ -1273,7 +1305,43 @@
       }));
     }
 
+    function renderPortProfileSelects() {
+      const profiles = state.portProfiles && state.portProfiles.length ? state.portProfiles : DEFAULT_PORT_PROFILES;
+      const optionsHtml = profiles.map(p => {
+        const cnt = p.ports_count ? ` (${p.ports_count.toLocaleString()} พอร์ต)` : "";
+        return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}${cnt}</option>`;
+      }).join("");
+      ["scan-port-profile", "sched-port-profile"].forEach(elId => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const prev = el.value;
+        el.innerHTML = optionsHtml;
+        if (prev && profiles.some(p => p.id === prev)) el.value = prev;
+      });
+      updateScanProfilePreview();
+    }
+
+    function updateScanProfilePreview() {
+      const sel = document.getElementById("scan-port-profile");
+      if (!sel) return;
+      const prof = (state.portProfiles || DEFAULT_PORT_PROFILES).find(p => p.id === sel.value) || DEFAULT_PORT_PROFILES[0];
+      const descEl = document.getElementById("scan-profile-desc");
+      const customWrap = document.getElementById("scan-custom-ports-wrap");
+      if (descEl && prof) {
+        const extra = prof.ports_count ? ` · พอร์ต: ${prof.preview} · ความเร็ว: ${prof.speed_hint}` : ` · ${prof.speed_hint}`;
+        descEl.textContent = `${prof.description}${extra}`;
+      }
+      if (customWrap) customWrap.classList.toggle("hidden", sel.value !== "custom");
+    }
+
+    function toggleSchedCustomPorts() {
+      const sel = document.getElementById("sched-port-profile");
+      const wrap = document.getElementById("sched-custom-ports-wrap");
+      if (sel && wrap) wrap.classList.toggle("hidden", sel.value !== "custom");
+    }
+
     function renderScheduler() {
+      renderPortProfileSelects();
       const s = state.scheduler;
       const chip = document.getElementById("polling-status-chip");
       if (s.enabled) {
@@ -1288,8 +1356,11 @@
       document.getElementById("sched-tier").value = s.target_tier || "ALL";
       document.getElementById("sched-rate").value = s.rate_pps || 1500;
       document.getElementById("sched-conc").value = s.concurrency || 200;
+      document.getElementById("sched-port-profile").value = s.port_profile || "critical_risk";
+      document.getElementById("sched-custom-ports").value = s.custom_ports || "";
+      toggleSchedCustomPorts();
       document.getElementById("sched-next-run").textContent = s.enabled
-        ? `รอบถัดไป: ${s.next_run_at ? fmtTime(s.next_run_at) : `ทุก ${s.interval_minutes} นาที`} (${s.rate_pps || 1500} pps)`
+        ? `รอบถัดไป: ${s.next_run_at ? fmtTime(s.next_run_at) : `ทุก ${s.interval_minutes} นาที`} (${s.port_profile || 'critical_risk'} · ${s.rate_pps || 1500} pps)`
         : "หยุดการสแกนอัตโนมัติ";
     }
 
@@ -1303,12 +1374,14 @@
       const bar = document.getElementById("scan-bar");
       const cancelBtn = document.getElementById("btn-cancel-job");
 
+      const portInfo = job && job.ports_count ? ` · โปรไฟล์ ${job.port_profile || 'critical_risk'} (${job.ports_count.toLocaleString()} พอร์ต)` : "";
+
       if (job && ["QUEUED", "RUNNING"].includes(job.status)) {
         dot.className = "w-2.5 h-2.5 rounded-full bg-[var(--primary)] animate-pulse shrink-0";
         badge.textContent = `SCANNING · ${job.stage || job.status}`;
         badge.className = "px-2 py-0.5 rounded font-semibold provider-inet";
         const pct = job.total_targets > 0 ? Math.min(99, Math.round((job.processed_targets / job.total_targets) * 100)) : 10;
-        text.textContent = `กำลังสแกน ${job.processed_targets.toLocaleString()} / ${job.total_targets.toLocaleString()} IPs · พบพอร์ตเปิดแล้ว ${job.open_ports_found.toLocaleString()} พอร์ต`;
+        text.textContent = `กำลังสแกน ${job.processed_targets.toLocaleString()} / ${job.total_targets.toLocaleString()} IPs${portInfo} · พบพอร์ตเปิดแล้ว ${job.open_ports_found.toLocaleString()} พอร์ต`;
         meta.textContent = `Engine: ${job.engine_used} · ${job.rate_pps} pps · เริ่ม ${fmtTime(job.started_at)}`;
         pctEl.textContent = `${pct}%`;
         bar.style.width = `${Math.max(8, pct)}%`;
@@ -1328,7 +1401,7 @@
         dot.className = "w-2.5 h-2.5 rounded-full bg-[var(--success)] shrink-0";
         badge.textContent = "COMPLETED";
         badge.className = "px-2 py-0.5 rounded font-semibold sev-LOW";
-        text.textContent = `สแกนล่าสุดเสร็จสมบูรณ์ (${job.scan_id || job.job_id}) · สแกนไป ${job.total_targets.toLocaleString()} IPs · พอร์ตเสี่ยงที่เปิด ${job.open_ports_found.toLocaleString()}`;
+        text.textContent = `สแกนล่าสุดเสร็จสมบูรณ์ (${job.scan_id || job.job_id}) · สแกนไป ${job.total_targets.toLocaleString()} IPs${portInfo} · พอร์ตเสี่ยงที่เปิด ${job.open_ports_found.toLocaleString()}`;
         meta.textContent = `เสร็จเมื่อ ${fmtTime(job.completed_at)} · รอบอัตโนมัติถัดไป: ${state.scheduler?.enabled && state.scheduler?.next_run_at ? fmtTime(state.scheduler.next_run_at) : (state.scheduler?.enabled ? `ทุก ${state.scheduler.interval_minutes} นาที` : 'ปิดอยู่')}`;
         pctEl.textContent = "100%";
         bar.style.width = "100%";
@@ -1353,7 +1426,7 @@
         <tr>
           <td class="py-2 pr-3 font-mono font-medium">${escapeHtml(j.scan_id || j.job_id)}</td>
           <td class="py-2 pr-3"><span class="px-1.5 py-0.5 rounded font-semibold ${j.status === 'COMPLETED' ? 'sev-LOW' : j.status === 'RUNNING' || j.status === 'QUEUED' ? 'provider-inet' : 'sev-CRITICAL'}">${escapeHtml(j.status)}</span></td>
-          <td class="py-2 pr-3 font-mono text-[var(--muted-foreground)]">${escapeHtml(j.engine_used)} (${escapeHtml(j.mode)})</td>
+          <td class="py-2 pr-3 font-mono text-[var(--muted-foreground)]">${escapeHtml(j.engine_used)} · ${escapeHtml(j.port_profile || 'critical_risk')}${j.ports_count ? ` (${j.ports_count}p)` : ''}</td>
           <td class="py-2 pr-3 font-mono">${(j.processed_targets || 0).toLocaleString()} / ${(j.total_targets || 0).toLocaleString()}</td>
           <td class="py-2 pr-3 font-mono">${(j.open_ports_found || 0).toLocaleString()}</td>
           <td class="py-2 pr-3 font-mono text-[var(--muted-foreground)]">${escapeHtml(fmtTime(j.started_at))}</td>
@@ -1886,6 +1959,9 @@
     document.getElementById("target-filter-prov").addEventListener("change", () => loadTargetsPage(1));
     document.getElementById("target-filter-tier").addEventListener("change", () => loadTargetsPage(1));
 
+    document.getElementById("sched-port-profile").addEventListener("change", toggleSchedCustomPorts);
+    document.getElementById("scan-port-profile").addEventListener("change", updateScanProfilePreview);
+
     document.getElementById("form-scheduler").addEventListener("submit", async (e) => {
       e.preventDefault();
       const payload = {
@@ -1893,15 +1969,18 @@
         interval_minutes: parseInt(document.getElementById("sched-interval").value, 10),
         mode: "live_tcp",
         target_tier: document.getElementById("sched-tier").value,
+        port_profile: document.getElementById("sched-port-profile").value || "critical_risk",
+        custom_ports: document.getElementById("sched-custom-ports").value.trim(),
         rate_pps: parseInt(document.getElementById("sched-rate").value, 10) || 1500,
         concurrency: parseInt(document.getElementById("sched-conc").value, 10) || 200
       };
       if (state.apiAvailable) {
         const res = await apiFetch("/api/scheduler", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-        if (!res.ok) return showToast("ต้องใช้สิทธิ์ Admin");
-        state.scheduler = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(typeof data.detail === "string" ? data.detail : "บันทึกไม่สำเร็จ (ต้องใช้สิทธิ์ Admin)");
+        state.scheduler = data;
       } else { state.scheduler = { ...state.scheduler, ...payload }; }
-      renderScheduler(); showToast("บันทึกการตั้งค่า High-Scale & Auto-Scan แล้ว");
+      renderScheduler(); showToast("บันทึกการตั้งค่า High-Scale & ช่วงพอร์ต Auto-Scan แล้ว");
     });
 
     document.getElementById("form-add-target").addEventListener("submit", async (e) => {
@@ -2001,11 +2080,26 @@
     }
 
     async function runSingleIpScan(ip) {
-      showToast(`กำลังสแกน ${ip}...`);
+      const prof = state.scheduler.port_profile || "critical_risk";
+      const customPorts = state.scheduler.custom_ports || "";
+      showToast(`กำลังสแกน ${ip} (${prof})...`);
       if (state.apiAvailable) {
-        const res = await apiFetch("/api/scans/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "live_tcp", custom_targets: [ip], async_job: false }) });
-        if (res.ok) { await hydrateOverview(); switchTab("exposures"); showToast(`สแกน ${ip} เสร็จสมบูรณ์`); }
-        else showToast("สแกนไม่สำเร็จ");
+        const res = await apiFetch("/api/scans/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "live_tcp", custom_targets: [ip], port_profile: prof, custom_ports: customPorts, async_job: false })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          if (data.status === "started" && data.job) {
+            state.latestJob = data.job; renderJobBanner(); startJobPolling();
+            switchTab("exposures"); showToast(`เริ่มสแกน ${ip} (${data.job.ports_count} พอร์ต) แล้ว`);
+          } else {
+            await hydrateOverview(); switchTab("exposures"); showToast(`สแกน ${ip} เสร็จสมบูรณ์`);
+          }
+        } else {
+          showToast(typeof data.detail === "string" ? data.detail : "สแกนไม่สำเร็จ");
+        }
       }
     }
 
@@ -2051,41 +2145,66 @@
     });
 
     document.getElementById("btn-open-scan").addEventListener("click", () => {
+      renderPortProfileSelects();
+      const errEl = document.getElementById("scan-modal-error");
+      errEl.classList.add("hidden"); errEl.textContent = "";
       document.getElementById("scan-rate-input").value = state.scheduler.rate_pps || 1500;
       document.getElementById("scan-conc-input").value = state.scheduler.concurrency || 200;
+      document.getElementById("scan-port-profile").value = state.scheduler.port_profile || "critical_risk";
+      document.getElementById("scan-custom-ports-input").value = state.scheduler.custom_ports || "";
+      updateScanProfilePreview();
       document.getElementById("scan-modal").classList.remove("hidden");
     });
     const closeScanModal = () => document.getElementById("scan-modal").classList.add("hidden");
     document.getElementById("btn-close-scan-modal").addEventListener("click", closeScanModal);
     document.getElementById("btn-cancel-scan").addEventListener("click", closeScanModal);
     document.getElementById("btn-confirm-scan").addEventListener("click", async () => {
+      const errEl = document.getElementById("scan-modal-error");
+      errEl.classList.add("hidden"); errEl.textContent = "";
       const selectedProvs = Array.from(document.querySelectorAll(".scan-prov:checked")).map(i => i.value);
       if (!selectedProvs.length) return showToast("เลือกอย่างน้อย 1 Cloud");
       const mode = document.getElementById("scan-mode-select").value;
       const tier = document.getElementById("scan-tier-select").value;
+      const port_profile = document.getElementById("scan-port-profile").value || "critical_risk";
+      const custom_ports = document.getElementById("scan-custom-ports-input").value.trim();
+      if (port_profile === "custom" && !custom_ports) {
+        errEl.textContent = "กรุณาระบุช่วงพอร์ต เช่น 22,80,443,8000-8100";
+        errEl.classList.remove("hidden");
+        return;
+      }
       const rate_pps = parseInt(document.getElementById("scan-rate-input").value, 10) || 1500;
       const conc = parseInt(document.getElementById("scan-conc-input").value, 10) || 200;
-      closeScanModal();
       if (state.apiAvailable) {
         const res = await apiFetch("/api/scans/run", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ providers: selectedProvs, mode, target_tier: tier, rate_pps, rate_limit_concurrency: conc, async_job: mode === "live_tcp" })
+          body: JSON.stringify({
+            providers: selectedProvs, mode, target_tier: tier,
+            port_profile, custom_ports, rate_pps, rate_limit_concurrency: conc, async_job: mode === "live_tcp"
+          })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) return showToast(data.detail || "เริ่มสแกนไม่สำเร็จ");
+        if (!res.ok) {
+          const msg = typeof data.detail === "string" ? data.detail : "เริ่มสแกนไม่สำเร็จ";
+          errEl.textContent = msg;
+          errEl.classList.remove("hidden");
+          showToast(msg);
+          return;
+        }
+        closeScanModal();
         if (data.status === "started" && data.job) {
           state.latestJob = data.job;
           renderJobBanner();
           startJobPolling();
-          showToast(`เริ่ม Background Scan Job (${data.job.total_targets.toLocaleString()} IPs) แล้ว`);
+          showToast(`เริ่มสแกน ${data.job.total_targets.toLocaleString()} IPs · ${data.job.ports_count.toLocaleString()} พอร์ต (${data.job.port_profile}) แล้ว`);
         } else {
           await hydrateOverview();
           showToast("สแกนเสร็จสมบูรณ์");
         }
         return;
       }
-      showToast("สแกนเสร็จสมบูรณ์ (Preview Mode)");
+      closeScanModal();
+      showToast(`สแกนเสร็จสมบูรณ์ (${port_profile} · Preview Mode)`);
     });
 
     document.getElementById("btn-export-csv").addEventListener("click", async () => {
@@ -2128,6 +2247,7 @@
       if (Array.isArray(data.drift_events)) state.drift = data.drift_events;
       if (Array.isArray(data.allowlist)) state.allowlist = data.allowlist;
       if (Array.isArray(data.rules)) state.rules = data.rules;
+      if (Array.isArray(data.port_profiles)) state.portProfiles = data.port_profiles;
       if (Array.isArray(data.users)) state.users = data.users;
       if (data.scheduler) state.scheduler = data.scheduler;
       if (data.scope_policy) state.scopePolicy = data.scope_policy;

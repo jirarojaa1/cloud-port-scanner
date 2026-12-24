@@ -153,6 +153,9 @@ async def _probe_single_port(
         return PortScanResult(ip=ip, port=port, is_open=False, latency_ms=latency_ms)
 
 
+from .port_profiles import compress_ports_to_spec
+
+
 async def _run_naabu_chunk(
     naabu_bin: str,
     ips: Sequence[str],
@@ -162,7 +165,7 @@ async def _run_naabu_chunk(
     timeout_sec: float,
 ) -> List[Tuple[str, int]]:
     """Run Stage-1 ultra-fast port discovery via ProjectDiscovery naabu on a chunk of IPs."""
-    port_arg = ",".join(str(int(p)) for p in ports)
+    port_arg = compress_ports_to_spec(ports)
     timeout_ms = max(500, int(timeout_sec * 1000))
     rate = max(100, min(int(rate_pps), 20000))
     conc = max(10, min(int(concurrency), 1000))

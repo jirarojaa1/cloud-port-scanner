@@ -125,6 +125,8 @@ class ScanRequest(BaseModel):
     providers: List[str] = Field(default_factory=lambda: ["INET Cloud", "AWS", "GCP", "Azure", "Custom"])
     custom_targets: List[str] = Field(default_factory=list)
     ports: Optional[List[int]] = None
+    port_profile: str = "critical_risk"
+    custom_ports: str = ""
     mode: str = "demo"  # "demo" or "live_tcp"
     target_tier: str = "ALL"  # "ALL", "CRITICAL", "STANDARD"
     rate_limit_concurrency: int = 200
@@ -158,6 +160,8 @@ class ScanJobStatus(BaseModel):
     engine_used: str = "async_chunked_pool"
     providers: List[str] = Field(default_factory=list)
     target_tier: str = "ALL"
+    port_profile: str = "critical_risk"
+    ports_count: int = 0
     total_targets: int = 0
     processed_targets: int = 0
     open_ports_found: int = 0
@@ -195,6 +199,8 @@ class SchedulerConfig(BaseModel):
     interval_minutes: int = Field(default=60, ge=5, le=1440)
     mode: str = "live_tcp"
     target_tier: str = "ALL"  # ALL or CRITICAL
+    port_profile: str = "critical_risk"
+    custom_ports: str = ""
     rate_pps: int = Field(default=1500, ge=100, le=20000)
     concurrency: int = Field(default=200, ge=10, le=500)
     timeout_sec: float = Field(default=1.2, ge=0.3, le=5.0)

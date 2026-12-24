@@ -205,6 +205,34 @@ class TestCloudPortSentinel(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _resolve_target_input(bad)
 
+    def test_port_profiles_and_range_parser(self) -> None:
+        from app.port_profiles import (
+            build_port_profiles,
+            compress_ports_to_spec,
+            parse_port_spec,
+            resolve_scan_ports,
+        )
+
+        parsed = parse_port_spec("443, 22, 80, 8000-8003, 80")
+        self.assertEqual(parsed, [22, 80, 443, 8000, 8001, 8002, 8003])
+        self.assertEqual(compress_ports_to_spec(parsed), "22,80,443,8000-8003")
+
+        for bad in ("", "0", "70000", "8100-8000", "abc", "80-"):
+            with self.assertRaises(ValueError):
+                parse_port_spec(bad)
+
+        profiles = build_port_profiles(self.engine.get_default_scan_ports())
+        self.assertEqual(len(profiles), 7)
+        self.assertGreaterEqual(profiles["critical_risk"]["ports_count"], 45)
+        self.assertEqual(profiles["well_known_1024"]["ports_count"], 1024)
+
+        # Focused target (<=20 IPs) allows full 1-65535; bulk targets (>20 IPs) enforce 2,000-port safety cap
+        ports_small, prof = resolve_scan_ports("custom", "1-5000", None, self.engine.get_default_scan_ports(), target_count=5)
+        self.assertEqual(len(ports_small), 5000)
+        self.assertEqual(prof, "custom")
+        with self.assertRaises(ValueError):
+            resolve_scan_ports("custom", "1-5000", None, self.engine.get_default_scan_ports(), target_count=50)
+
     def test_scope_guard_blocks_loopback_and_outside_cidr(self) -> None:
         with self.assertRaises(ScopeGuardError):
             validate_targets(["127.0.0.1"], allow_loopback=False)
@@ -565,15 +593,42 @@ class TestCloudPortSentinel(unittest.TestCase):
             self.assertIn("scope_policy", ov_big)
             self.assertIn("security_policy", ov_big)
 
-            # Background async_job scan + status polling + Scan History
+            # Port profiles API & Custom Port Range scan validation
+            st_pp, pp_list = _req(admin, "GET", f"{base}/api/port-profiles")
+            self.assertEqual(st_pp, 200)
+            self.assertEqual(len(pp_list), 7)
+
+            st_bad_sched, _ = _req(admin, "PUT", f"{base}/api/scheduler", {
+                "enabled": True,
+                "interval_minutes": 30,
+                "mode": "live_tcp",
+                "port_profile": "custom",
+                "custom_ports": "99999",
+            })
+            self.assertEqual(st_bad_sched, 400)
+
+            st_ok_sched, ok_sched = _req(admin, "PUT", f"{base}/api/scheduler", {
+                "enabled": True,
+                "interval_minutes": 30,
+                "mode": "live_tcp",
+                "port_profile": "custom",
+                "custom_ports": "22,80,443,8000-8002",
+            })
+            self.assertEqual(st_ok_sched, 200)
+            self.assertEqual(ok_sched["port_profile"], "custom")
+
+            # Background async_job scan with custom port range + status polling + Scan History
             st, bg = _req(admin, "POST", f"{base}/api/scans/run", {
                 "mode": "live_tcp",
                 "custom_targets": ["127.0.0.1"],
-                "ports": [port],
+                "port_profile": "custom",
+                "custom_ports": f"{port}-{min(65535, port + 2)}",
                 "async_job": True,
             })
             self.assertEqual(st, 200)
             self.assertEqual(bg["status"], "started")
+            self.assertEqual(bg["job"]["port_profile"], "custom")
+            self.assertEqual(bg["job"]["ports_count"], min(65535, port + 2) - port + 1)
             job_id = bg["job"]["job_id"]
 
             final_job = None
