@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .alerter import (
@@ -32,6 +32,7 @@ from .auth import (
     generate_totp_secret,
     hash_password,
     hash_token,
+    validate_password_strength,
     verify_password,
     verify_totp_code,
 )
@@ -566,12 +567,53 @@ async def lifespan(_app: FastAPI):
                 await task
 
 
+ENABLE_API_DOCS = os.environ.get("SENTINEL_ENABLE_DOCS", "0").strip().lower() in ("1", "true", "yes")
+
 app = FastAPI(
     title="CloudPort Sentinel API",
-    description="Enterprise High-Scale Public Cloud Port & Exposure Risk Scanner (v3.1 Hardened)",
-    version="3.1.0",
+    description="Enterprise High-Scale Public Cloud Port & Exposure Risk Scanner (v3.2 Hardened)",
+    version="3.2.0",
     lifespan=lifespan,
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
 )
+
+
+@app.middleware("http")
+async def csrf_and_security_headers_middleware(request: Request, call_next):
+    # CSRF protection for state-changing requests (blocks cross-site Origin / Sec-Fetch-Site)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        sec_fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+        if sec_fetch_site and sec_fetch_site not in ("same-origin", "same-site", "none"):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "CSRF protection blocked cross-site request"},
+            )
+        origin = request.headers.get("origin", "").strip()
+        if origin:
+            if origin.lower() == "null":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF protection blocked null Origin"},
+                )
+            origin_netloc = (urllib.parse.urlparse(origin).netloc or "").lower()
+            expected_host = (
+                request.headers.get("x-forwarded-host")
+                or request.headers.get("host")
+                or ""
+            ).split(",")[0].strip().lower()
+            if expected_host and origin_netloc != expected_host:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF protection blocked mismatched Origin"},
+                )
+
+    response = await call_next(request)
+    if request.url.path.startswith("/api/auth"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
 class StatusUpdatePayload(BaseModel):
@@ -580,7 +622,7 @@ class StatusUpdatePayload(BaseModel):
 
 @app.get("/api/health")
 def health_check() -> Dict:
-    return {"status": "ok", "version": "3.1.0"}
+    return {"status": "ok", "version": "3.2.0"}
 
 
 @app.get("/api/system/capabilities")
@@ -736,6 +778,7 @@ def get_me(user: UserPublic = Depends(get_current_user)) -> Dict:
 def change_password(
     payload: ChangePasswordRequest,
     request: Request,
+    response: Response,
     user: UserPublic = Depends(get_current_user),
 ) -> Dict:
     rec = storage.get_user_record_by_id(user.user_id)
@@ -743,13 +786,20 @@ def change_password(
         raise HTTPException(status_code=400, detail="รหัสผ่านเดิมไม่ถูกต้อง")
     if payload.new_password == payload.current_password:
         raise HTTPException(status_code=400, detail="รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม")
+    try:
+        validate_password_strength(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     updated = storage.update_user_fields(
         user.user_id,
         password_hash=hash_password(payload.new_password),
         must_change_password=0,
     )
-    _audit(user.username, user.role.value, "PASSWORD_CHANGED", target=user.username, request=request)
-    return {"status": "ok", "user": updated.model_dump()}
+    # Revoke all prior sessions on other devices and rotate the active session token
+    storage.delete_user_sessions(user.user_id)
+    new_token = _issue_session_cookie(request, response, user.user_id)
+    _audit(user.username, user.role.value, "PASSWORD_CHANGED", target=user.username, request=request, details="All prior sessions revoked & rotated")
+    return {"status": "ok", "token": new_token, "user": updated.model_dump()}
 
 
 @app.post("/api/auth/2fa/setup")
@@ -1011,6 +1061,10 @@ def create_user(
         raise HTTPException(status_code=400, detail="Username ต้องเป็น a-z, 0-9, ., _, - ยาว 3-40 ตัวอักษร")
     if storage.get_user_record_by_username(uname):
         raise HTTPException(status_code=409, detail=f"Username '{uname}' มีอยู่ในระบบแล้ว")
+    try:
+        validate_password_strength(payload.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     user = storage.create_user(
         user_id=f"usr-{uuid.uuid4().hex[:8]}",
         username=uname,
@@ -1057,6 +1111,10 @@ def update_user(
         if not payload.is_active:
             storage.delete_user_sessions(user_id)
     if payload.new_password:
+        try:
+            validate_password_strength(payload.new_password)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         updates["password_hash"] = hash_password(payload.new_password)
         updates["must_change_password"] = 1
         storage.delete_user_sessions(user_id)

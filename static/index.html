@@ -144,12 +144,12 @@
           <input id="gp-cur" type="password" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
         </div>
         <div>
-          <label for="gp-new" class="block font-medium mb-1">รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)</label>
-          <input id="gp-new" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+          <label for="gp-new" class="block font-medium mb-1">รหัสผ่านใหม่ (อย่างน้อย 10 ตัว: A-Z, a-z, 0-9)</label>
+          <input id="gp-new" type="password" minlength="10" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
         </div>
         <div>
           <label for="gp-cf" class="block font-medium mb-1">ยืนยันรหัสผ่านใหม่</label>
-          <input id="gp-cf" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
+          <input id="gp-cf" type="password" minlength="10" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" />
         </div>
         <button type="submit" class="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">บันทึกรหัสผ่านใหม่และเข้าใช้งาน</button>
       </form>
@@ -685,12 +685,12 @@
         <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
           <div>
             <h2 class="text-sm font-semibold">เปลี่ยนรหัสผ่านของฉัน (Change Password)</h2>
-            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร</p>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">อย่างน้อย 10 ตัวอักษร มีตัวพิมพ์ใหญ่ (A-Z), ตัวพิมพ์เล็ก (a-z) และตัวเลข (0-9) · เปลี่ยนแล้วระบบจะเตะ Session เครื่องอื่นออกอัตโนมัติ</p>
           </div>
           <form id="form-change-password" class="space-y-2.5 text-xs">
             <div><label for="cp-current" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเดิม</label><input id="cp-current" type="password" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
-            <div><label for="cp-new" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านใหม่</label><input id="cp-new" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
-            <div><label for="cp-confirm" class="block text-[var(--muted-foreground)] mb-1">ยืนยันรหัสผ่านใหม่</label><input id="cp-confirm" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="cp-new" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านใหม่</label><input id="cp-new" type="password" minlength="10" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="cp-confirm" class="block text-[var(--muted-foreground)] mb-1">ยืนยันรหัสผ่านใหม่</label><input id="cp-confirm" type="password" minlength="10" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
             <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">บันทึกรหัสผ่านใหม่</button>
           </form>
         </div>
@@ -705,7 +705,7 @@
           <form id="form-create-user" class="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs items-end">
             <div><label for="nu-username" class="block text-[var(--muted-foreground)] mb-1">Username *</label><input id="nu-username" type="text" required minlength="3" placeholder="somchai" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
             <div><label for="nu-display" class="block text-[var(--muted-foreground)] mb-1">ชื่อ-ทีม</label><input id="nu-display" type="text" placeholder="Somchai (SOC)" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
-            <div><label for="nu-password" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเริ่มต้น *</label><input id="nu-password" type="password" required minlength="8" placeholder="อย่างน้อย 8 ตัว" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
+            <div><label for="nu-password" class="block text-[var(--muted-foreground)] mb-1">รหัสผ่านเริ่มต้น *</label><input id="nu-password" type="password" required minlength="10" placeholder="10+ ตัว (A-Z, a-z, 0-9)" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]" /></div>
             <div><label for="nu-role" class="block text-[var(--muted-foreground)] mb-1">สิทธิ์ (Role)</label><select id="nu-role" class="w-full px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"><option value="VIEWER">Viewer</option><option value="ADMIN">Admin</option></select></div>
             <button type="submit" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 cursor-pointer">สร้างผู้ใช้งาน</button>
           </form>
@@ -1830,6 +1830,7 @@
         const res = await apiFetch("/api/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current_password: cur, new_password: nw }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return showToast(data.detail || "เปลี่ยนรหัสผ่านไม่สำเร็จ");
+        if (data.token) { state.authToken = data.token; sessionStorage.setItem("cp_token", data.token); }
         state.currentUser = data.user;
       } else { state.currentUser.must_change_password = false; }
       document.getElementById("cp-current").value = ""; document.getElementById("cp-new").value = ""; document.getElementById("cp-confirm").value = "";
@@ -2166,6 +2167,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return showGateError(data.detail || "เปลี่ยนรหัสผ่านไม่สำเร็จ");
+      if (data.token) { state.authToken = data.token; sessionStorage.setItem("cp_token", data.token); }
       document.getElementById("gp-cur").value = ""; document.getElementById("gp-new").value = ""; document.getElementById("gp-cf").value = "";
       const st = await hydrateOverview();
       if (st === "ok") { showAppShell(); showToast("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว!"); }

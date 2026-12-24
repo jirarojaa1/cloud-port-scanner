@@ -16,7 +16,13 @@ import uvicorn
 from datetime import datetime, timezone
 
 from app.alerter import build_alert_payload, filter_alertable_findings, validate_webhook_url
-from app.auth import generate_totp_code, hash_password, verify_password, verify_totp_code
+from app.auth import (
+    generate_totp_code,
+    hash_password,
+    validate_password_strength,
+    verify_password,
+    verify_totp_code,
+)
 from app.collectors.inet_cloud import INETCloudCollector
 from app.main import app
 from app.models import AlertConfig, CloudAsset, CloudProvider, FindingStatus, PortFinding, PortScanResult, Severity
@@ -30,9 +36,11 @@ def _make_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
 
 
-def _req(opener: urllib.request.OpenerDirector, method: str, url: str, payload=None):
+def _req(opener: urllib.request.OpenerDirector, method: str, url: str, payload=None, extra_headers=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if payload is not None else {}
+    if extra_headers:
+        headers.update(extra_headers)
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with opener.open(request, timeout=5) as resp:
@@ -62,6 +70,12 @@ class TestCloudPortSentinel(unittest.TestCase):
         self.assertTrue(verify_password("StrongPass@2026", pw_hash))
         self.assertFalse(verify_password("WrongPass", pw_hash))
 
+        # Password complexity policy enforcement
+        for weak in ("Short1A", "alllowercase123", "ALLUPPERCASE123", "NoDigitsHere!"):
+            with self.assertRaises(ValueError):
+                validate_password_strength(weak)
+        validate_password_strength("StrongPass2026")
+
         # RFC 6238 official SHA1 vector
         rfc_secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
         self.assertEqual(generate_totp_code(rfc_secret, for_time=59), "287082")
@@ -76,15 +90,32 @@ class TestCloudPortSentinel(unittest.TestCase):
         self.assertTrue(svg.startswith("<svg") and svg.endswith("</svg>"))
 
     def test_alerter_ssrf_payloads_and_cooldown_dedup(self) -> None:
-        # SSRF protection must block localhost, loopback, link-local, cloud metadata
+        from unittest.mock import patch
+
+        # SSRF protection must block localhost, loopback, private RFC1918, link-local, cloud metadata
         for bad in (
             "http://127.0.0.1:8000/hook",
             "http://localhost/hook",
             "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.5/internal-hook",
+            "http://192.168.1.20/hook",
             "ftp://hooks.slack.com/services/T00/B00/XXX",
         ):
             with self.assertRaises(ValueError):
                 validate_webhook_url(bad)
+
+        # DNS rebinding SSRF protection blocks hostnames resolving to private/metadata IPs
+        with patch("app.alerter._resolve_webhook_ips", return_value=["169.254.169.254"]):
+            with self.assertRaises(ValueError):
+                validate_webhook_url("https://rebind.attacker.example/hook", check_dns=True)
+        with patch("app.alerter._resolve_webhook_ips", return_value=["10.20.30.40"]):
+            with self.assertRaises(ValueError):
+                validate_webhook_url("https://internal-alias.example/hook", check_dns=True)
+        with patch("app.alerter._resolve_webhook_ips", return_value=["54.192.10.20"]):
+            self.assertEqual(
+                validate_webhook_url("https://hooks.slack.com/services/T000/B000/XXXX", check_dns=True),
+                "https://hooks.slack.com/services/T000/B000/XXXX",
+            )
 
         good_url = validate_webhook_url("https://hooks.slack.com/services/T000/B000/XXXX")
         self.assertTrue(good_url.startswith("https://"))
@@ -261,33 +292,70 @@ class TestCloudPortSentinel(unittest.TestCase):
                 time.sleep(0.1)
 
         try:
-            # 1. Unauthenticated overview must return 401
+            # 1. Unauthenticated overview must return 401; public Swagger/OpenAPI docs must be disabled (404)
             st, _ = _req(anon, "GET", f"{base}/api/overview")
             self.assertEqual(st, 401)
+            for doc_path in ("/docs", "/redoc", "/openapi.json"):
+                st_doc, _ = _req(anon, "GET", f"{base}{doc_path}")
+                self.assertEqual(st_doc, 404, f"{doc_path} must be disabled in production")
+
+            # CSRF protection must block cross-site Origin / Sec-Fetch-Site on state-changing requests
+            st_csrf1, _ = _req(
+                anon,
+                "POST",
+                f"{base}/api/auth/login",
+                {"username": "admin", "password": "Admin@2026!"},
+                extra_headers={"Origin": "https://evil.attacker.example"},
+            )
+            self.assertEqual(st_csrf1, 403)
+            st_csrf2, _ = _req(
+                anon,
+                "POST",
+                f"{base}/api/auth/login",
+                {"username": "admin", "password": "Admin@2026!"},
+                extra_headers={"Sec-Fetch-Site": "cross-site"},
+            )
+            self.assertEqual(st_csrf2, 403)
 
             # 2. Dashboard HTML loads cleanly
             st, html = _req(anon, "GET", f"{base}/")
             self.assertEqual(st, 200)
             self.assertIn("CloudPort Sentinel", html)
 
-            # 3. Login as default Admin -> Hard Gate blocks /api/overview until password changed
+            # 3. Login as default Admin on 2 sessions -> Hard Gate blocks /api/overview until password changed
             admin = _make_opener()
+            admin_other_device = _make_opener()
             st, login_res = _req(admin, "POST", f"{base}/api/auth/login", {"username": "admin", "password": "Admin@2026!"})
             self.assertEqual(st, 200)
             self.assertEqual(login_res["user"]["role"], "ADMIN")
             self.assertTrue(login_res["user"]["must_change_password"])
 
+            st_other, _ = _req(admin_other_device, "POST", f"{base}/api/auth/login", {"username": "admin", "password": "Admin@2026!"})
+            self.assertEqual(st_other, 200)
+
             st_gate, gate_body = _req(admin, "GET", f"{base}/api/overview")
             self.assertEqual(st_gate, 403)
             self.assertEqual(gate_body["detail"]["code"], "PASSWORD_CHANGE_REQUIRED")
 
-            # Change default password -> unlocks Hard Gate
+            # Weak new password must be rejected (400)
+            st_weak, _ = _req(admin, "POST", f"{base}/api/auth/change-password", {
+                "current_password": "Admin@2026!",
+                "new_password": "weakpassword",
+            })
+            self.assertEqual(st_weak, 400)
+
+            # Change default password -> unlocks Hard Gate, rotates current session, and revokes other devices
             st_cp, cp_res = _req(admin, "POST", f"{base}/api/auth/change-password", {
                 "current_password": "Admin@2026!",
                 "new_password": "NewAdmin@2026!",
             })
             self.assertEqual(st_cp, 200)
             self.assertFalse(cp_res["user"]["must_change_password"])
+            self.assertTrue(cp_res.get("token"))
+
+            # Other device session must now be revoked (401)
+            st_revoked, _ = _req(admin_other_device, "GET", f"{base}/api/auth/me")
+            self.assertEqual(st_revoked, 401)
 
             st_ov0, _ = _req(admin, "GET", f"{base}/api/overview")
             self.assertEqual(st_ov0, 200)

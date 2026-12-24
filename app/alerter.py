@@ -8,6 +8,7 @@ Built on Python 3.12 standard library (zero extra pip dependencies).
 
 import ipaddress
 import json
+import os
 import socket
 import urllib.error
 import urllib.parse
@@ -33,7 +34,33 @@ MIN_SEV_MAP = {
 }
 
 
-def validate_webhook_url(url: str) -> str:
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Block HTTP 3xx redirects to prevent redirect-based SSRF to internal metadata IPs."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"Webhook redirect ({code}) blocked for SSRF protection", headers, fp
+        )
+
+
+def _allow_private_webhooks() -> bool:
+    return os.environ.get("SENTINEL_ALLOW_PRIVATE_WEBHOOKS", "0").strip().lower() in ("1", "true", "yes")
+
+
+def _is_disallowed_webhook_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private: bool = False) -> bool:
+    if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
+        return True
+    if not allow_private and (ip_obj.is_private or ip_obj.is_reserved):
+        return True
+    return False
+
+
+def _resolve_webhook_ips(host: str) -> List[str]:
+    infos = socket.getaddrinfo(host, None, 0, socket.SOCK_STREAM)
+    return list({info[4][0] for info in infos})
+
+
+def validate_webhook_url(url: str, check_dns: bool = False) -> str:
     cleaned = url.strip()
     if not cleaned:
         return ""
@@ -45,13 +72,32 @@ def validate_webhook_url(url: str) -> str:
         raise ValueError("Webhook URL missing hostname")
     if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254", "metadata.google.internal"):
         raise ValueError("Webhook URL pointing to localhost or cloud metadata is blocked")
+
+    allow_priv = _allow_private_webhooks()
+    is_ip_literal = False
     try:
         ip_obj = ipaddress.ip_address(host)
-        if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified:
-            raise ValueError("Webhook URL pointing to loopback/link-local IP is blocked")
+        is_ip_literal = True
+        if _is_disallowed_webhook_ip(ip_obj, allow_private=allow_priv):
+            raise ValueError(f"Webhook URL pointing to internal/loopback/link-local IP ({ip_obj}) is blocked")
     except ValueError as exc:
         if "blocked" in str(exc):
             raise
+
+    if check_dns and not is_ip_literal:
+        try:
+            resolved_ips = _resolve_webhook_ips(host)
+        except socket.gaierror as exc:
+            raise ValueError(f"Webhook hostname '{host}' could not be resolved via DNS") from exc
+        if not resolved_ips:
+            raise ValueError(f"Webhook hostname '{host}' returned no DNS records")
+        for ip_str in resolved_ips:
+            ip_obj = ipaddress.ip_address(ip_str)
+            if _is_disallowed_webhook_ip(ip_obj, allow_private=allow_priv):
+                raise ValueError(
+                    f"Webhook hostname '{host}' resolves to blocked internal/metadata IP ({ip_obj})"
+                )
+
     return cleaned
 
 
@@ -127,7 +173,7 @@ def build_alert_payload(
 
 def send_webhook_sync(webhook_url: str, payload: Dict, timeout_sec: float = 6.0) -> Tuple[bool, str]:
     try:
-        validated = validate_webhook_url(webhook_url)
+        validated = validate_webhook_url(webhook_url, check_dns=True)
     except ValueError as exc:
         return False, str(exc)
 
@@ -135,11 +181,12 @@ def send_webhook_sync(webhook_url: str, payload: Dict, timeout_sec: float = 6.0)
     req = urllib.request.Request(
         validated,
         data=data,
-        headers={"Content-Type": "application/json", "User-Agent": "CloudPort-Sentinel/3.1"},
+        headers={"Content-Type": "application/json", "User-Agent": "CloudPort-Sentinel/3.2"},
         method="POST",
     )
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        with opener.open(req, timeout=timeout_sec) as resp:
             return (200 <= resp.status < 300), f"HTTP {resp.status}"
     except urllib.error.HTTPError as err:
         return False, f"HTTP {err.code}: {err.reason}"

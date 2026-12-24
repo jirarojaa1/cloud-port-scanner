@@ -21,6 +21,20 @@ TOTP_DIGITS = 6
 ISSUER_NAME = "CloudPort Sentinel"
 
 
+MIN_PASSWORD_LENGTH = 10
+
+
+def validate_password_strength(password: str) -> None:
+    """Enforce strong password policy: >=10 chars with uppercase, lowercase, and digit."""
+    if len(password) < MIN_PASSWORD_LENGTH or len(password) > 128:
+        raise ValueError(f"รหัสผ่านต้องยาวอย่างน้อย {MIN_PASSWORD_LENGTH} ตัวอักษร (สูงสุด 128 ตัวอักษร)")
+    has_upper = any(c.isupper() for c in password)
+    has_lower = any(c.islower() for c in password)
+    has_digit = any(c.isdigit() for c in password)
+    if not (has_upper and has_lower and has_digit):
+        raise ValueError("รหัสผ่านต้องประกอบด้วยตัวพิมพ์ใหญ่ (A-Z), ตัวพิมพ์เล็ก (a-z) และตัวเลข (0-9) อย่างน้อยอย่างละ 1 ตัว")
+
+
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
